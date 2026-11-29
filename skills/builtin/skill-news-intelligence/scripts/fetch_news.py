@@ -180,7 +180,7 @@ RSS_SOURCES = {
     # 技术 / 开发
     'infoq_cn':  ("InfoQ 中文", "https://www.infoq.cn/feed.xml", "技术·开发"),
     # AI 中文精选（跨源编辑稿，日更）
-    'aihot':     ("AIHOT", "https://aihot.virxact.com/rss", "AI 资讯", 24),
+    'aihot':     ("AIHOT", "https://aihot.news/feed.xml", "AI 资讯", 24),
     # 时事 / 社会话题 —— 二创与话题切入素材
     'thepaper':  ("澎湃新闻", "https://feedx.net/rss/thepaper.xml", "时事·社会", 48),
 }
