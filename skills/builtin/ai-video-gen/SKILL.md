@@ -1,6 +1,6 @@
 ---
 name: ai-video-gen
-description: "AI 视频生成：文生视频 / 图生视频 / 数字人首帧驱动。通过可插拔 provider（通义万相 Wan / 火山 Seedance / 快手可灵 / OpenAI 兼容）异步生成视频，用户自备 API key。当用户说 AI 视频生成、文生视频、图生视频、AI 生成视频、AI 短视频、让图片动起来、数字人视频、生成一段视频 时使用。与 video-strategy（选型/策略）、video-editing（剪辑处理）、clipify（切片）区别：本 SKILL 是从 0 用 AI 生成新视频。"
+description: "AI 视频生成：文生视频 / 图生视频 / 数字人首帧驱动。通过可插拔 provider（通义万相 Wan / 火山 Seedance / 快手可灵 / MiniMax 海螺 / OpenAI 兼容）异步生成视频，用户自备 API key。当用户说 AI 视频生成、文生视频、图生视频、AI 生成视频、AI 短视频、让图片动起来、数字人视频、生成一段视频 时使用。与 video-strategy（选型/策略）、video-editing（剪辑处理）、clipify（切片）区别：本 SKILL 是从 0 用 AI 生成新视频。"
 layer: produce
 ---
 
@@ -26,8 +26,13 @@ python skills/shared/scripts/ai_video.py check --provider dashscope
 | `openai-compatible` | 通用 /videos 端点 | `VIDEO_API_KEY` + `VIDEO_BASE_URL`（可选 `VIDEO_MODEL`） |
 | `xhs-maas` | 小红书内网 MaaS（happyhorse 文/图生视频）| `XHS_MAAS_API_KEY`（可选 `XHS_MAAS_VIDEO_BASE`/`XHS_MAAS_T2V_MODEL`/`XHS_MAAS_I2V_MODEL`）。DashScope 风格异步 + api-key 头，内网直连 |
 | `agnes` | Agnes（agnes-video-2.5-flash）| `AGNES_API_KEY`（可选 `AGNES_BASE_URL`/`AGNES_MODEL`/`AGNES_SIZE`）。OpenAI Videos 兼容创建 + 自定义端点轮询；**默认带原生音频**（prompt 描述声音）；外网走代理 |
+| `minimax` | MiniMax 海螺 Hailuo（**原生视频 API**）| `MINIMAX_API_KEY`（可选 `MINIMAX_BASE_URL`/`MINIMAX_VIDEO_MODEL`，默认模型 `MiniMax-Hailuo-2.3`）。原生 `POST /v1/video_generation` → `GET /v1/query/video_generation` → `GET /v1/files/retrieve` 下载；**不支持 `--ratio`**，详见下方说明 |
 
 也可设 `VIDEO_PROVIDER` 免去每次 `--provider`。
+
+> **MiniMax 不要走 `openai-compatible`**：官方已下线 OpenAI 兼容的 `POST /v1/videos`（实测返回 `base_resp 2013: POST /v1/videos is no longer supported`），请用 `minimax` provider。`MINIMAX_BASE_URL` 默认国内站 `https://api.minimaxi.com`（海外用 `https://api.minimax.io`），带不带末尾 `/v1` 都兼容。
+>
+> MiniMax 原生限制：`--duration` 仅支持 `6` / `10` 秒（10 秒仅 768P；1080P 仅 6 秒）；`--resolution` 支持 `512P`/`720P`/`768P`/`1080P`（按模型而定，海螺 2.3 实际为 768P/1080P）。**原生接口没有画幅参数**：文生视频画幅由模型决定（海螺 2.x 实际为横版 16:9），竖版/自定义比例请走图生视频并提供对应比例的首帧图（官方要求图比例 2:5–5:2、短边 ≥300px）；传 `--ratio` 会被忽略并提示。视频无原生音频。
 
 执行前先跑 `model_registry.py configured --group video --env-file .env`：只有一个可用就显式选它；多个可用且用户没点名时，列出 provider/模型询问本次使用哪个，不按默认值擅自选择。
 
@@ -37,7 +42,7 @@ python skills/shared/scripts/ai_video.py check --provider dashscope
 
 - 文生视频：画面/镜头/风格描述（prompt）
 - 图生视频：一张输入图（本地路径或 URL）+ 可选运动描述
-- 可选：时长 `--duration`、画幅 `--ratio`（16:9 / 9:16 / 1:1）、模型 `--model`、原生音频 `--audio auto|on|off`
+- 可选：时长 `--duration`、画幅 `--ratio`（16:9 / 9:16 / 1:1）、分辨率 `--resolution`（MiniMax 支持，按模型而定）、模型 `--model`、原生音频 `--audio auto|on|off`
 
 ## 输出
 

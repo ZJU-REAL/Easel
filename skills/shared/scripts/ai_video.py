@@ -15,6 +15,10 @@ Provider（--provider 或 env VIDEO_PROVIDER）：
   agnes              Agnes（apihub.agnes-ai.com，agnes-video-2.5-flash）。env AGNES_API_KEY
                      （可选 AGNES_BASE_URL / AGNES_MODEL / AGNES_SIZE）。OpenAI Videos 兼容创建
                      POST /v1/videos + 自定义端点 GET /agnesapi 轮询；默认带原生音频；外网走代理。
+  minimax            MiniMax 海螺（Hailuo）原生视频 API。env MINIMAX_API_KEY
+                     （可选 MINIMAX_BASE_URL / MINIMAX_VIDEO_MODEL）。提交 POST /v1/video_generation
+                     → 查询 GET /v1/query/video_generation → GET /v1/files/retrieve 取下载地址。
+                     注意：MiniMax 已下线 OpenAI 兼容 POST /v1/videos，不能再走 openai-compatible。
 
 子命令：
   text2video    文生视频：--prompt [--duration --ratio --model -o]
@@ -42,7 +46,7 @@ from output_paths import validate_output_path
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from model_registry import env_aliases, provider_ids, provider_required_env
 
@@ -67,6 +71,11 @@ DEFAULT_XHS_MAAS_VIDEO_BASE = "https://maas.devops.xiaohongshu.com/openai/openai
 DEFAULT_AGNES_BASE = "https://apihub.agnes-ai.com/v1"
 DEFAULT_AGNES_POLL_BASE = "https://apihub.agnes-ai.com/agnesapi"
 DEFAULT_AGNES_MODEL = "agnes-video-2.5-flash"
+# MiniMax 海螺原生视频 API（国内站；海外站用 MINIMAX_BASE_URL=https://api.minimax.io 覆盖）。
+# 端点固定为 {base}/v1/video_generation 等，base 带不带 /v1 都会规范化。
+DEFAULT_MINIMAX_BASE = "https://api.minimaxi.com"
+DEFAULT_MINIMAX_MODEL = "MiniMax-Hailuo-2.3"
+MINIMAX_DURATIONS = (6, 10)   # 海螺 2.x：6s；10s 仅 768P（1080P 只支持 6s）
 
 # 内网/OSS 直连 opener（绕过环境代理）——外网代理常挡内网 MaaS 与 aliyuncs OSS
 _NO_PROXY_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -161,6 +170,9 @@ PROVIDER_CAPABILITIES: dict[str, dict[str, Any]] = {
     # dialogue 忠实度未测 → 保守 False，需 probe-dialogue 或 VIDEO_CAPABILITIES_JSON 确认后再置 True。
     "agnes": {"native_audio": True, "dialogue": False, "dialogue_faithful": False,
               "audio_reference": True, "audio_default": True},
+    # 海螺 2.x 视频默认无原生音频；dialogue 亦不支持。
+    "minimax": {"native_audio": False, "dialogue": False, "dialogue_faithful": False,
+                "audio_reference": False},
 }
 
 # 能力协议里允许被缓存/env 覆盖的字段（统一给探针缓存合并与 VIDEO_CAPABILITIES_JSON 直接键用）
@@ -295,6 +307,7 @@ def resolve_model(provider: str, explicit: str | None = None, *, image: bool = F
         "openai-compatible": ("VIDEO_MODEL",),
         "xhs-maas": (("XHS_MAAS_I2V_MODEL",) if image else ("XHS_MAAS_T2V_MODEL",)),
         "agnes": ("AGNES_MODEL",),
+        "minimax": ("MINIMAX_VIDEO_MODEL",),
     }.get(provider, ())
     for name in env_names:
         value = env_lookup(name)
@@ -306,6 +319,7 @@ def resolve_model(provider: str, explicit: str | None = None, *, image: bool = F
         "openai-compatible": "sora-1",
         "xhs-maas": "happyhorse-1.0-i2v" if image else "happyhorse-1.0-t2v",
         "agnes": DEFAULT_AGNES_MODEL,
+        "minimax": DEFAULT_MINIMAX_MODEL,
     }
     return defaults.get(provider, "")
 
@@ -398,13 +412,16 @@ def _poll(task_url: str, headers: dict[str, str], interval: int, timeout: int,
           status_path: tuple[str, ...] = ("output", "task_status"),
           done=("SUCCEEDED", "SUCCESS", "COMPLETED"),
           bad=("FAILED", "CANCELED", "ERROR", "UNKNOWN"),
-          payload: dict[str, Any] | None = None, direct: bool = False) -> dict[str, Any]:
+          payload: dict[str, Any] | None = None, direct: bool = False,
+          validate: Callable[[dict[str, Any]], None] | None = None) -> dict[str, Any]:
     start = time.time()
     while True:
         elapsed = time.time() - start
         if elapsed > timeout:
             fail(f"任务超时（{timeout}s），可稍后用 task_id 手动查询。")
         result = http_request(task_url, headers, method="GET", payload=payload, direct=direct)
+        if validate is not None:
+            validate(result)   # 业务层错误（如 base_resp.status_code != 0）立即失败，不当作中间态继续轮询
         node: Any = result
         for k in status_path:
             node = node.get(k, {}) if isinstance(node, dict) else {}
@@ -644,6 +661,94 @@ def generate_agnes(args: argparse.Namespace, image: str | None) -> Path:
     return download_video(url, Path(args.output))
 
 
+# ── provider: minimax（MiniMax 海螺原生视频 API）────────────
+def _minimax_base() -> str:
+    """MINIMAX_BASE_URL 规范化：默认国内站；末尾带不带 /v1、带不带斜杠都能拼出正确端点。"""
+    base = (env_lookup("MINIMAX_BASE_URL") or DEFAULT_MINIMAX_BASE).strip().rstrip("/")
+    if base.endswith("/v1"):
+        base = base[:-3].rstrip("/")
+    return base
+
+
+def _check_minimax_resp(result: dict[str, Any]) -> None:
+    """MiniMax 用 base_resp.status_code 表达业务错误：HTTP 200 也可能是失败（如 1008 余额不足、
+    2013 参数错误）。非 0 一律立即失败，不把它当成正常结果继续轮询。"""
+    base_resp = result.get("base_resp")
+    if not isinstance(base_resp, dict):
+        return   # 兼容不返回 base_resp 的网关；HTTP 层错误已由 http_request 处理
+    code = base_resp.get("status_code", 0)
+    if str(code) != "0":
+        msg = str(base_resp.get("status_msg") or "未知错误")
+        fail(f"[minimax] 接口返回错误：status_code={code}，status_msg={msg}")
+
+
+def generate_minimax(args: argparse.Namespace, image: str | None) -> Path:
+    """MiniMax 海螺原生视频：POST /v1/video_generation → GET /v1/query/video_generation
+    （Preparing/Queueing/Processing → Success | Fail）→ GET /v1/files/retrieve 取
+    file.download_url → 下载。t2v/i2v 同一端点，i2v 用 first_frame_image。
+
+    原生接口没有画幅参数：文生视频由模型决定（海螺 2.x 实际为横版），图生视频跟随首帧图
+    比例（官方要求 2:5–5:2、短边 ≥300px），因此 --ratio 只提示、不发送。
+    """
+    api_key = require_env("MINIMAX_API_KEY")
+    base = _minimax_base()
+    model = resolve_model("minimax", args.model, image=image is not None)
+    payload: dict[str, Any] = {"model": model, "prompt_optimizer": True}
+    prompt = (args.prompt or "").strip()
+    if prompt:
+        payload["prompt"] = prompt
+    if image:
+        # 官方支持公网 URL 或 base64 data URI（JPG/PNG/WebP，≤20MB）。
+        payload["first_frame_image"] = _image_to_data_or_url(image)
+    duration = getattr(args, "duration", None)
+    if duration is not None:
+        if duration not in MINIMAX_DURATIONS:
+            fail(f"[minimax] --duration 仅支持 {' / '.join(map(str, MINIMAX_DURATIONS))} 秒，"
+                 f"收到 {duration}。")
+        payload["duration"] = duration
+    resolution = (getattr(args, "resolution", None) or "").strip().upper()
+    if resolution:
+        if resolution not in ("512P", "720P", "768P", "1080P"):
+            fail(f"[minimax] --resolution 仅支持 512P / 720P / 768P / 1080P（按模型而定），"
+                 f"收到 {resolution}。")
+        payload["resolution"] = resolution
+    if duration == 10 and resolution == "1080P":
+        fail("[minimax] 1080P 仅支持 6 秒：请改用 --resolution 768P 或 --duration 6。")
+    if args.ratio:
+        print("[minimax] 原生接口没有画幅参数，--ratio 已忽略：文生视频画幅由模型决定，"
+              "图生视频跟随首帧图比例。", file=sys.stderr)
+    _put_audio(payload, None, args, "minimax", model)   # 未声明原生音频 → auto/off 不注入字段
+    headers = {"Authorization": f"Bearer {api_key}"}
+
+    submit_url = f"{base}/v1/video_generation"
+    print(f"[minimax] 提交任务 {submit_url}（model={model}）...", file=sys.stderr)
+    result = http_request(submit_url, headers, method="POST", payload=payload)
+    _check_minimax_resp(result)
+    task_id = str(result.get("task_id") or "")
+    if not task_id:
+        fail(f"提交失败：{json.dumps(result, ensure_ascii=False)[:300]}")
+    print(f"[minimax] 任务已提交：{task_id}", file=sys.stderr)
+
+    query_url = (f"{base}/v1/query/video_generation"
+                 f"?task_id={urllib.parse.quote(task_id, safe='')}")
+    task = _poll(query_url, headers, args.poll_interval, args.timeout,
+                 status_path=("status",), done=("SUCCESS",), bad=("FAIL",),
+                 validate=_check_minimax_resp)
+    file_id = str(task.get("file_id") or "")
+    if not file_id:
+        fail(f"任务完成但未返回 file_id：{json.dumps(task, ensure_ascii=False)[:300]}")
+
+    retrieve_url = (f"{base}/v1/files/retrieve"
+                    f"?file_id={urllib.parse.quote(file_id, safe='')}")
+    file_info = http_request(retrieve_url, headers, method="GET")
+    _check_minimax_resp(file_info)
+    download_url = str(((file_info.get("file") or {}).get("download_url")) or "")
+    if not download_url:
+        fail(f"取文件失败：{json.dumps(file_info, ensure_ascii=False)[:300]}")
+    # download_url 是 MiniMax 的临时签名地址（约 1 小时有效），直接下载即可，无需再带鉴权头。
+    return download_video(download_url, Path(args.output))
+
+
 GENERATORS = {
     "dashscope": generate_dashscope,
     "ark": generate_ark,
@@ -651,6 +756,7 @@ GENERATORS = {
     "openai-compatible": generate_openai_compatible,
     "xhs-maas": generate_xhs_maas,
     "agnes": generate_agnes,
+    "minimax": generate_minimax,
 }
 
 PROVIDER_REQUIRED_ENV = provider_required_env("video")
@@ -806,6 +912,8 @@ def _add_common(p: argparse.ArgumentParser, need_prompt: bool) -> None:
     p.add_argument("--model", help="模型名（覆盖默认 / env）")
     p.add_argument("--duration", type=int, help="时长（秒，各家取值范围不同）")
     p.add_argument("--ratio", help="画幅比例，如 16:9 / 9:16 / 1:1")
+    p.add_argument("--resolution",
+                   help="分辨率（MiniMax 支持 512P/720P/768P/1080P，按模型而定；其他 provider 忽略）")
     p.add_argument("--audio", choices=["auto", "on", "off"], default="auto",
                    help="原生音频：auto=按能力表开启，on=要求支持，off=显式关闭（默认 auto）")
     p.add_argument("-o", "--output", required=True,

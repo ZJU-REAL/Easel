@@ -43,7 +43,8 @@ MODEL_GROUPS: dict[str, dict[str, Any]] = {
         "label": "AI 视频生成",
         "settings": [
             _key("VIDEO_PROVIDER", "默认视频 provider", required=False, secret=False,
-                 choices=("dashscope", "ark", "kling", "openai-compatible", "xhs-maas", "agnes")),
+                 choices=("dashscope", "ark", "kling", "openai-compatible", "xhs-maas", "agnes",
+                          "minimax")),
             _key("VIDEO_CAPABILITIES_JSON", "模型能力覆盖 JSON", required=False, secret=False),
         ],
         "providers": [
@@ -96,6 +97,15 @@ MODEL_GROUPS: dict[str, dict[str, Any]] = {
                     _key("AGNES_POLL_BASE", "轮询端点", required=False, secret=False),
                     _key("AGNES_MODEL", "视频模型", required=False, secret=False),
                     _key("AGNES_SIZE", "分辨率", required=False, secret=False),
+                ],
+            },
+            {
+                # MiniMax 原生视频 API（非 OpenAI 兼容：官方已下线 POST /v1/videos）。
+                # 不复用 VIDEO_API_KEY/VIDEO_BASE_URL，避免把别家 Key 发给 MiniMax。
+                "id": "minimax", "name": "MiniMax Hailuo", "keys": [
+                    _key("MINIMAX_API_KEY", "MiniMax API Key"),
+                    _key("MINIMAX_BASE_URL", "根地址", required=False, secret=False),
+                    _key("MINIMAX_VIDEO_MODEL", "视频模型", required=False, secret=False),
                 ],
             },
         ],
