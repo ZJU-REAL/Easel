@@ -12,7 +12,7 @@ const { outputText } = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 });
 const title = '一条足够长的热点标题，应该保留完整内容供操作使用';
-const item = { id: '1', title, url: 'https://example.com/item', hot: '100' };
+const item = { id: '1', title, url: 'https://example.com/%61?ref=one&lang=zh#section', hot: '100' };
 const group = { platform: 'zhihu', label: '知乎', items: [item], ok: true };
 
 function setup() {
@@ -55,5 +55,6 @@ test('热点操作保留完整标题，并分别触发收藏与内容创作', as
   assert.equal(app.calls.length, 1);
   assert.equal(app.calls[0].title, title);
   assert.equal(app.calls[0].source, '知乎');
+  assert.equal(app.calls[0].source_url, item.url);
   assert.equal(app.calls[0].status, 'pending');
 });

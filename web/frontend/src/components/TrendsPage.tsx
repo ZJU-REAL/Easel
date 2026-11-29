@@ -38,10 +38,10 @@ function TrendsPanel({ onUseTopic }: TrendsPageProps) {
   const discoveryId = useRef(0);
   const initialized = useRef(false);
 
-  const save = async (key: string, title: string, source: string) => {
+  const save = async (key: string, title: string, source: string, url?: string) => {
     if (saved.has(key)) return;
     try {
-      await createIdea({ title, source, status: 'pending' });
+      await createIdea({ title, source, source_url: url || '', status: 'pending' });
       setSaved((prev) => new Set(prev).add(key));
     } catch { setSaveError('收藏失败，请稍后重试。'); }
   };
@@ -153,7 +153,7 @@ function TrendsPanel({ onUseTopic }: TrendsPageProps) {
                   <div className="trend-item-actions">
                     <button className="trend-save" title={saved.has(`${g.platform}:${it.id}`) ? '已收藏到选题库' : '收藏到选题库'}
                       aria-label={`${saved.has(`${g.platform}:${it.id}`) ? '已收藏' : '收藏选题'}：${it.title}`}
-                      onClick={() => save(`${g.platform}:${it.id}`, it.title, g.label)}>
+                      onClick={() => save(`${g.platform}:${it.id}`, it.title, g.label, it.url)}>
                       {saved.has(`${g.platform}:${it.id}`) ? <IconCheck size={14} /> : <IconBookmark size={14} />}
                     </button>
                     <button className="trend-use" title="做成内容" aria-label={`做成内容：${it.title}`}

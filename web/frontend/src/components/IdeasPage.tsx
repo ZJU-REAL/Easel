@@ -13,13 +13,24 @@ const COLUMNS: { key: string; label: string; color: string }[] = [
   { key: 'done', label: '已完成', color: 'var(--layer-publish)' },
 ];
 const NEXT: Record<string, string> = { pending: 'doing', doing: 'done', done: 'pending' };
-const EMPTY: IdeaInput = { title: '', note: '', source: '', status: 'pending' };
+const EMPTY: IdeaInput = { title: '', note: '', source: '', source_url: '', status: 'pending' };
+
+function sourceLink(value?: string): string | undefined {
+  if (!value || typeof value !== 'string' || value.length > 8192 || /[\s\\]/.test(value)
+    || Array.from(value).some(char => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)) return undefined;
+  try {
+    const url = new URL(value);
+    if (['http:', 'https:'].includes(url.protocol) && url.hostname && !url.username && !url.password && url.port !== '0') return value;
+  } catch { /* Old or hand-edited records need not contain a valid URL. */ }
+  return undefined;
+}
 
 export default function IdeasPage({ onUseTopic }: IdeasPageProps) {
   const [ideas, setIdeas] = useState<Idea[]>([]);
   const [form, setForm] = useState<IdeaInput | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
   const [toast, setToast] = useState('');
+  const [saveError, setSaveError] = useState('');
 
   const load = useCallback(() => { fetchIdeas().then(setIdeas).catch(() => {}); }, []);
   useEffect(() => { load(); }, [load]);
@@ -31,11 +42,17 @@ export default function IdeasPage({ onUseTopic }: IdeasPageProps) {
     return g;
   }, [ideas]);
 
-  const openNew = () => { setEditId(null); setForm({ ...EMPTY }); };
-  const openEdit = (it: Idea) => { setEditId(it.id); setForm({ title: it.title, note: it.note, source: it.source, status: it.status }); };
+  const openNew = () => { setEditId(null); setSaveError(''); setForm({ ...EMPTY }); };
+  const openEdit = (it: Idea) => { setEditId(it.id); setSaveError(''); setForm({ title: it.title, note: it.note, source: it.source, source_url: it.source_url || '', status: it.status }); };
   const save = async () => {
     if (!form || !form.title.trim()) return;
-    if (editId) await updateIdea(editId, form); else await createIdea(form);
+    setSaveError('');
+    try {
+      if (editId) await updateIdea(editId, form); else await createIdea(form);
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : '保存选题失败，请稍后重试。');
+      return;
+    }
     setForm(null); setEditId(null); load();
   };
   const advance = async (it: Idea) => { await updateIdea(it.id, { ...it, status: NEXT[it.status] }); load(); };
@@ -75,6 +92,8 @@ export default function IdeasPage({ onUseTopic }: IdeasPageProps) {
                   </div>
                   <div className="idea-title">{it.title}</div>
                   {it.source && <span className="badge" style={{ marginTop: 6 }}>{it.source}</span>}
+                  {sourceLink(it.source_url) && <a className="idea-act" style={{ marginLeft: 6 }}
+                    href={sourceLink(it.source_url)} target="_blank" rel="noopener noreferrer">查看原文 ↗</a>}
                   {it.note && <div className="idea-note">{it.note}</div>}
                   <div className="idea-foot">
                     <button className="idea-act" onClick={() => onUseTopic(it.title)}><IconChat size={13} /> 做内容</button>
@@ -106,6 +125,9 @@ export default function IdeasPage({ onUseTopic }: IdeasPageProps) {
             <label className="field-label">来源</label>
             <input className="field" value={form.source} placeholder="如：微博热搜 / 灵感"
               onChange={(e) => setForm({ ...form, source: e.target.value })} />
+            <label className="field-label" htmlFor="idea-source-url">原始来源链接（可选）</label>
+            <input id="idea-source-url" className="field" type="url" maxLength={8192} value={form.source_url || ''} placeholder="https://…"
+              onChange={(e) => setForm({ ...form, source_url: e.target.value })} />
             <label className="field-label">状态</label>
             <div style={{ display: 'flex', gap: 7 }}>
               {COLUMNS.map((c) => (
@@ -113,6 +135,7 @@ export default function IdeasPage({ onUseTopic }: IdeasPageProps) {
                   onClick={() => setForm({ ...form, status: c.key })}>{c.label}</button>
               ))}
             </div>
+            {saveError && <p className="notice-error" role="alert">{saveError}</p>}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 18 }}>
               <button className="btn btn-sm" onClick={() => setForm(null)}>取消</button>
               <button className="btn btn-sm btn-primary" onClick={save} disabled={!form.title.trim()}>保存</button>

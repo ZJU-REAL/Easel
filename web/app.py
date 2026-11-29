@@ -35,7 +35,7 @@ from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Request
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, Field, StrictBool, StrictInt
+from pydantic import BaseModel, Field, StrictBool, StrictInt, field_validator
 from sse_starlette.sse import EventSourceResponse
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -6190,7 +6190,22 @@ class IdeaItem(BaseModel):
     title: str
     note: str = ""
     source: str = ""
+    source_url: str | None = Field(default=None, max_length=8192)
     status: str = "pending"
+
+    @field_validator("source_url", mode="before")
+    @classmethod
+    def validate_source_url(cls, value):
+        # Reject invalid Unicode before Pydantic's error body echoes the input.
+        return _idea_source_url(value)
+
+
+def _idea_source_url(value: str | None) -> str:
+    from easel.trends.protocol import CollectorError, web_url
+    try:
+        return web_url(value, optional=True)
+    except CollectorError:
+        raise HTTPException(400, "来源链接必须是合法的 HTTP(S) 地址，且不能包含用户名或密码") from None
 
 
 @app.get("/api/ideas")
@@ -6200,6 +6215,7 @@ async def api_ideas_list():
 
 @app.post("/api/ideas")
 async def api_ideas_create(req: IdeaItem):
+    source_url = _idea_source_url(req.source_url)
     items = _read_ideas()
     st = req.status if req.status in IDEA_STATUSES else "pending"
     item = {
@@ -6207,6 +6223,7 @@ async def api_ideas_create(req: IdeaItem):
         "title": req.title.strip() or "未命名选题",
         "note": req.note,
         "source": req.source,
+        "source_url": source_url,
         "status": st,
         "created": int(time.time()),
     }
@@ -6217,9 +6234,12 @@ async def api_ideas_create(req: IdeaItem):
 
 @app.put("/api/ideas/{iid}")
 async def api_ideas_update(iid: str, req: IdeaItem):
+    source_url = _idea_source_url(req.source_url) if "source_url" in req.model_fields_set else None
     items = _read_ideas()
     for it in items:
         if it.get("id") == iid:
+            if source_url is not None:
+                it["source_url"] = source_url
             it.update({
                 "title": req.title.strip() or it.get("title", "未命名选题"),
                 "note": req.note,
