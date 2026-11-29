@@ -29,6 +29,9 @@ import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from font_utils import drawtext_font
+
 # 中文字体候选（drawtext 需显式字体路径）
 _FONT_CANDIDATES = [
     "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
@@ -180,21 +183,21 @@ def cmd_card(a) -> int:
     if a.title:
         y = f"(h-text_h)/2-{int(h*0.05)}"
         chain.append(
-            f"{cur}drawtext=fontfile='{font}':text='{_esc(a.title)}':"
+            f"{cur}drawtext={drawtext_font(font)}:text='{_esc(a.title)}':"
             f"fontcolor={a.title_color}:fontsize={fs_title}:x=(w-text_w)/2:y={y}:"
             f"borderw=3:bordercolor=black@0.55:shadowx=2:shadowy=2[v{n}]")
         cur = f"[v{n}]"; n += 1
     if a.subtitle:
         y = f"(h-text_h)/2+{int(h*0.06)}"
         chain.append(
-            f"{cur}drawtext=fontfile='{font}':text='{_esc(a.subtitle)}':"
+            f"{cur}drawtext={drawtext_font(font)}:text='{_esc(a.subtitle)}':"
             f"fontcolor={a.subtitle_color}:fontsize={fs_sub}:x=(w-text_w)/2:y={y}:"
             f"borderw=2:bordercolor=black@0.5[v{n}]")
         cur = f"[v{n}]"; n += 1
     if a.cta:
         y = f"h-text_h-{int(h*0.12)}"
         chain.append(
-            f"{cur}drawtext=fontfile='{font}':text='{_esc(a.cta)}':"
+            f"{cur}drawtext={drawtext_font(font)}:text='{_esc(a.cta)}':"
             f"fontcolor={a.cta_color}:fontsize={fs_cta}:x=(w-text_w)/2:y={y}:"
             f"borderw=2:bordercolor=black@0.5[v{n}]")
         cur = f"[v{n}]"; n += 1

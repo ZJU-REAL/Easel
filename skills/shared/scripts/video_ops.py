@@ -43,6 +43,9 @@ import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from font_utils import drawtext_font
+
 # ── 常量 ──────────────────────────────────────────────────────────────
 # 中文字体候选（drawtext 需要显式字体路径）
 _FONT_CANDIDATES = [
@@ -378,7 +381,7 @@ def cmd_text(a) -> int:
     x = xtpl.format(m=a.margin)
     y = ytpl.format(m=a.margin)
     draw = (
-        f"drawtext=fontfile='{font}':text='{_escape_drawtext(a.text)}':"
+        f"drawtext={drawtext_font(font)}:text='{_escape_drawtext(a.text)}':"
         f"fontsize={a.fontsize}:fontcolor={a.color}:x={x}:y={y}"
     )
     if a.box:

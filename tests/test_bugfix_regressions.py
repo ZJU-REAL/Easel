@@ -236,6 +236,7 @@ def test_card_logo_is_always_input_one(tmp_path, monkeypatch):
     captured: list[list[str]] = []
     monkeypatch.setattr(intro, "_check_ffmpeg", lambda: None)
     monkeypatch.setattr(intro, "_find_font", lambda explicit=None: "/tmp/font.ttf")
+    monkeypatch.setattr(intro, "drawtext_font", lambda path: "fontfile=dummy.ttf")
     monkeypatch.setattr(intro, "_run", lambda cmd: captured.append(cmd))
     argv = ["intro_outro.py", "card", "-o", str(out),
             "--bg-image", str(bg), "--logo", str(logo),

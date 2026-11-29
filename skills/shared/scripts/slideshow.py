@@ -30,6 +30,9 @@ import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from font_utils import drawtext_font
+
 _IMG_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tiff"}
 _TRANSITIONS = ("none", "fade", "fadeblack", "fadewhite", "wipeleft", "wiperight",
                 "slideup", "slidedown", "circleopen", "dissolve")
@@ -144,7 +147,7 @@ def _make_clip(img: Path, dur: float, w: int, h: int, idx: int, kenburns: bool,
                   f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps=30")
     if caption:
         fs = max(20, h // 26)
-        vf += (f",drawtext=fontfile='{font}':text='{_esc(caption)}':"
+        vf += (f",drawtext={drawtext_font(font)}:text='{_esc(caption)}':"
                f"fontcolor=white:fontsize={fs}:x=(w-text_w)/2:y=h-text_h-{int(h*0.08)}:"
                f"borderw=3:bordercolor=black@0.55:shadowx=2:shadowy=2")
     _run(["ffmpeg", "-y", "-loop", "1", "-i", str(img), "-t", f"{dur:.3f}",

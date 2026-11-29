@@ -5,7 +5,7 @@
 补边/转格式/压缩/水印/圆角/拼接/缩略图/取信息等操作固化为确定性命令，避免
 LLM 现场写一次性脚本导致不稳定。
 
-依赖：Pillow（`pip install Pillow`）。无需其他第三方库。
+依赖：Pillow；TTC 字体集合的简体字面选择另用 fonttools（Easel 安装已包含）。
 
 argparse 顶层 + 子命令，每个子命令都能 `-h`：
     resize     按宽/高/百分比缩放（可保持宽高比）
@@ -29,6 +29,9 @@ import io
 import json
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from font_utils import pillow_font
 
 try:
     from PIL import Image, ImageDraw, ImageFont
@@ -76,7 +79,7 @@ def _load_font(font_path: str | None, size: int) -> "ImageFont.FreeTypeFont":
     for fp in tried:
         if fp and Path(fp).is_file():
             try:
-                return ImageFont.truetype(fp, size)
+                return pillow_font(fp, size)
             except Exception:  # noqa: BLE001
                 continue
     print("WARN: 未找到可用 TrueType 字体（含中文字体），降级到 PIL 默认位图字体，"

@@ -4,7 +4,7 @@
 "表情包 / meme"类 SKILL（meme-generator）共用此脚本。经典上下大字（白字黑边）叠在图上，
 或在图上/下加纯色配文条（中文常见"当…的时候"反应图格式）。中英文均支持，自动换行与字号自适应。
 
-依赖：Pillow。中文字体自动探测。
+依赖：Pillow；TTC 字面选择另用 fonttools（Easel 安装已包含）。中文字体自动探测。
 
 子命令：
     make      生成表情包
@@ -20,6 +20,9 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from font_utils import pillow_font
 
 _FONT_CANDIDATES = [
     "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
@@ -114,12 +117,12 @@ def _fit_font(draw, text, font_path, max_w, start_size, min_size=14, max_lines=4
     _Image, _ImageDraw, ImageFont = _require_pillow()
     size = start_size
     while size >= min_size:
-        font = ImageFont.truetype(font_path, size)
+        font = pillow_font(font_path, size)
         lines = _wrap(draw, text, font, max_w)
         if len(lines) <= max_lines:
             return font, lines
         size -= 2
-    font = ImageFont.truetype(font_path, min_size)
+    font = pillow_font(font_path, min_size)
     return font, _wrap(draw, text, font, max_w)
 
 

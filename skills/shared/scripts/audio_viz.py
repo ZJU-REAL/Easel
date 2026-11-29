@@ -29,6 +29,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from font_utils import drawtext_font
+
 _FONT_CANDIDATES = [
     "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
     "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
@@ -174,7 +177,7 @@ def cmd_render(a) -> int:
         font = _find_font(a.font)
         fs = max(28, h // 22)
         yy = f"{int(h*0.06)}" if cover_idx is None else f"{int(h*0.50)}"
-        filt.append(f"{cur}drawtext=fontfile='{font}':text='{_esc(a.title)}':"
+        filt.append(f"{cur}drawtext={drawtext_font(font)}:text='{_esc(a.title)}':"
                     f"fontcolor=white:fontsize={fs}:x=(w-text_w)/2:y={yy}:"
                     f"borderw=3:bordercolor=black@0.5[final]")
         cur = "[final]"

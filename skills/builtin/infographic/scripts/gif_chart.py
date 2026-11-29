@@ -30,6 +30,14 @@ import json
 import sys
 from pathlib import Path
 
+# Locate shared scripts in both the repository and flattened Harness workspaces.
+for _font_parent in Path(__file__).resolve().parents:
+    _font_shared = _font_parent / "shared" / "scripts"
+    if (_font_shared / "font_utils.py").is_file():
+        sys.path.insert(0, str(_font_shared))
+        break
+from font_utils import single_font_path
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "shared" / "scripts"))
 from output_paths import validate_output_path
 
@@ -74,8 +82,9 @@ def _setup_font() -> None:
     for fp in _CN_FONT_CANDIDATES:
         if Path(fp).is_file():
             try:
-                font_manager.fontManager.addfont(fp)
-                names.append(font_manager.FontProperties(fname=fp).get_name())
+                selected = single_font_path(fp)
+                font_manager.fontManager.addfont(selected)
+                names.append(font_manager.FontProperties(fname=selected).get_name())
             except Exception:  # noqa: BLE001
                 continue
     names.append("DejaVu Sans")  # 拉丁兜底
