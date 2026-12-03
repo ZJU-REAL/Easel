@@ -31,6 +31,7 @@ import json
 import os
 import random
 import re
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -143,19 +144,30 @@ def _profile_dir(base: str | None) -> Path:
 
 
 def _cloak_executable() -> Path | None:
-    """本机已装的 CloakBrowser 内核。只用 ~/.cloakbrowser，不用调研 profile / 9344 / 9345。
-
-    无头 Playwright Chromium 会被小红书 300012；同一出口下 Cloak 无头已实测能出码。
-    """
+    """本机已装的 CloakBrowser 内核。优先 EASEL_CLOAK_BROWSER，再查 ~/.cloakbrowser 与 ~/.cache/cloakbrowser。"""
     override = (os.environ.get("EASEL_CLOAK_BROWSER") or "").strip()
     if override:
         p = Path(override).expanduser()
         return p if p.is_file() else None
-    root = Path.home() / ".cloakbrowser"
-    if not root.is_dir():
+    home = Path.home()
+    patterns = (
+        "chromium-*/chrome.exe",
+        "chromium-*/chrome-win*/chrome.exe",
+        "chromium-*/chrome-linux*/chrome",
+        "chromium-*/chrome",
+        "chromium-*/Chromium.app/Contents/MacOS/Chromium",
+        "chromium-*/chrome-mac*/Chromium.app/Contents/MacOS/Chromium",
+    )
+    candidates: list[Path] = []
+    for root in (home / ".cloakbrowser", home / ".cache" / "cloakbrowser"):
+        if not root.is_dir():
+            continue
+        for pat in patterns:
+            candidates.extend(p for p in root.glob(pat) if p.is_file())
+    if not candidates:
         return None
-    choices = sorted(root.glob("chromium-*/chrome.exe"), key=lambda p: p.stat().st_mtime, reverse=True)
-    return choices[0] if choices else None
+    candidates.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    return candidates[0]
 
 
 class _ProfileLock:
@@ -225,6 +237,16 @@ def _clear_stale_chrome_locks(profile: Path) -> None:
 def _browser_channel() -> str | None:
     """Cloak 找不到时，有头登录才退回本机 Chrome/Edge。"""
     if os.name != "nt":
+        if sys.platform == "darwin":
+            if Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome").is_file():
+                return "chrome"
+            if Path("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge").is_file():
+                return "msedge"
+            return None
+        if any(shutil.which(cmd) for cmd in ("google-chrome", "google-chrome-stable")):
+            return "chrome"
+        if any(shutil.which(cmd) for cmd in ("microsoft-edge", "microsoft-edge-stable")):
+            return "msedge"
         return None
     pf = Path(os.environ.get("PROGRAMFILES", r"C:\Program Files"))
     pf86 = Path(os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)"))
@@ -243,6 +265,18 @@ def _browser_channel() -> str | None:
     if any(p.is_file() for p in edge):
         return "msedge"
     return None
+
+
+def _headless_safe_ua() -> str:
+    """无 Cloak 内核运行 headless 时剥离默认 HeadlessChrome 标识（小红书前端检出 HeadlessChrome 会拦截报 300012）。"""
+    if sys.platform == "darwin":
+        platform_token = "Macintosh; Intel Mac OS X 10_15_7"
+    elif os.name == "nt":
+        platform_token = "Windows NT 10.0; Win64; x64"
+    else:
+        platform_token = "X11; Linux x86_64"
+    return (f"Mozilla/5.0 ({platform_token}) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36")
 
 
 def _login_error(page) -> str:
@@ -1016,6 +1050,8 @@ def _launch(p, headed: bool, base: str | None, proxy: str | None, *, login_asset
         channel = _browser_channel()
         if channel:
             kwargs["channel"] = channel
+    else:
+        kwargs["user_agent"] = _headless_safe_ua()
     last: Exception | None = None
     for attempt in range(2):
         try:
@@ -1050,7 +1086,7 @@ def cmd_check(_a) -> int:
     if cloak:
         print(f"✅ CloakBrowser 内核：{cloak}")
     else:
-        print("⚠️ 未找到 CloakBrowser（~/.cloakbrowser）；小红书登录可能被 300012")
+        print("ℹ️ 未找到 CloakBrowser（~/.cloakbrowser）；已启用无头非 HeadlessChrome UA 兜底")
     print(f"登录态目录：{_profile_dir(None)}")
     return 0 if ok else 3
 
@@ -1460,6 +1496,25 @@ def cmd_selftest(_a) -> int:
     # 代理逻辑
     assert _proxy(None, True) is None, "--no-proxy 应禁用"
     assert _proxy("http://x:1", False) == "http://x:1", "显式代理优先"
+    # 无头无 Cloak 时必须覆盖 HeadlessChrome UA，且支持跨平台发现 Cloak 内核
+    from types import SimpleNamespace
+    from unittest.mock import Mock, patch
+    tmp_launch = Path(tempfile.mkdtemp(prefix="easel-xhs-ua-"))
+    try:
+        linux_cloak = tmp_launch / ".cloakbrowser" / "chromium-136" / "chrome-linux64" / "chrome"
+        linux_cloak.parent.mkdir(parents=True, exist_ok=True)
+        linux_cloak.write_text("", encoding="utf-8")
+        with patch.dict(os.environ, {}, clear=False), patch.object(Path, "home", classmethod(lambda cls: tmp_launch)):
+            os.environ.pop("EASEL_CLOAK_BROWSER", None)
+            assert _cloak_executable() == linux_cloak, "Linux CloakBrowser 内核路径应被识别"
+        launch_mock = Mock(return_value=SimpleNamespace(route=Mock(), on=Mock()))
+        fake_pw = SimpleNamespace(chromium=SimpleNamespace(launch_persistent_context=launch_mock))
+        with patch(f"{__name__}._cloak_executable", return_value=None):
+            _launch(fake_pw, headed=False, base=str(tmp_launch), proxy=None, login_assets=False)
+        lk = launch_mock.call_args.kwargs
+        assert "user_agent" in lk and "HeadlessChrome" not in lk["user_agent"], "无 Cloak 无头应注入非 Headless UA"
+    finally:
+        shutil.rmtree(tmp_launch, ignore_errors=True)
     # plan 渲染
     lines = _plan_lines("image", "标题", "正文", ["/a.jpg"], ["#tag"])
     assert any("上传图文" in ln for ln in lines) and any("成功校验" in ln for ln in lines)
