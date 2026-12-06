@@ -1,3 +1,4 @@
+import os
 import io
 import signal
 import sys
@@ -607,3 +608,64 @@ def test_channels_identity_wait_requires_loaded_qr_for_verified_logout(monkeypat
     else:
         with pytest.raises(RuntimeError, match="尚未就绪"):
             web_publisher._settle_channels_account(page, browser, max_ms=500)
+
+
+def test_xhs_launch_sets_non_headless_user_agent_when_cloak_missing(tmp_path, monkeypatch):
+    launch = Mock(return_value=SimpleNamespace(route=Mock(), on=Mock()))
+    pw = SimpleNamespace(chromium=SimpleNamespace(launch_persistent_context=launch))
+    monkeypatch.setattr(xhs_publish, "_cloak_executable", lambda: None)
+    monkeypatch.setattr(xhs_publish, "_browser_channel", lambda: "chrome")
+
+    xhs_publish._launch(pw, headed=False, base=str(tmp_path), proxy=None, login_assets=False)
+    headless_kwargs = launch.call_args.kwargs
+    assert headless_kwargs["headless"] is True
+    assert "--no-proxy-server" in headless_kwargs["args"]
+    assert "user_agent" in headless_kwargs
+    assert "HeadlessChrome" not in headless_kwargs["user_agent"]
+    assert "Chrome/" in headless_kwargs["user_agent"]
+
+    launch.reset_mock()
+    xhs_publish._launch(pw, headed=True, base=str(tmp_path), proxy=None, login_assets=False)
+    headed_kwargs = launch.call_args.kwargs
+    assert headed_kwargs["headless"] is False
+    assert headed_kwargs.get("channel") == "chrome"
+    assert "user_agent" not in headed_kwargs
+
+    launch.reset_mock()
+    cloak_bin = tmp_path / "cloak-chrome"
+    cloak_bin.write_text("", encoding="utf-8")
+    monkeypatch.setattr(xhs_publish, "_cloak_executable", lambda: cloak_bin)
+    xhs_publish._launch(pw, headed=False, base=str(tmp_path), proxy=None, login_assets=False)
+    cloak_kwargs = launch.call_args.kwargs
+    assert cloak_kwargs["executable_path"] == str(cloak_bin)
+    assert "user_agent" not in cloak_kwargs
+
+
+@pytest.mark.parametrize("platform,rel_path", [
+    ("win32", ".cloakbrowser/chromium-136/chrome.exe"),
+    ("linux", ".cloakbrowser/chromium-136/chrome-linux64/chrome"),
+    ("darwin", ".cache/cloakbrowser/chromium-136/Chromium.app/Contents/MacOS/Chromium"),
+])
+def test_xhs_cloak_executable_discovers_cross_platform_binaries(tmp_path, monkeypatch, platform, rel_path):
+    monkeypatch.delenv("EASEL_CLOAK_BROWSER", raising=False)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.setattr(xhs_publish.sys, "platform", platform)
+    binary = tmp_path / rel_path
+    binary.parent.mkdir(parents=True, exist_ok=True)
+    binary.write_text("", encoding="utf-8")
+    assert xhs_publish._cloak_executable() == binary
+
+
+
+def test_linux_discovery_ignores_newer_windows_binary(tmp_path, monkeypatch):
+    monkeypatch.delenv("EASEL_CLOAK_BROWSER", raising=False)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.setattr(xhs_publish.sys, "platform", "linux")
+    linux = tmp_path / ".cloakbrowser/chromium-136/chrome-linux64/chrome"
+    windows = tmp_path / ".cloakbrowser/chromium-137/chrome.exe"
+    for file in (linux, windows):
+        file.parent.mkdir(parents=True)
+        file.touch()
+    os.utime(linux, (1, 1))
+    os.utime(windows, (2, 2))
+    assert xhs_publish._cloak_executable() == linux
