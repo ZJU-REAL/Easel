@@ -1,0 +1,15 @@
+/* Existing environment controls and tokens also style the selected project. */
+.st-env .remotion-project { margin: 14px 0; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.st-env .remotion-top { display: flex; align-items: center; gap: 10px; }
+.st-env .remotion-top h4 { margin: 0; font-size: 14px; }
+.st-env .remotion-top p, .st-env .studio-note { margin: 4px 0 0; font-size: 12px; color: var(--text-secondary); }
+.st-env .remotion-symbol { display: flex; color: var(--text-secondary); }
+.st-env .remotion-top .badge { margin-left: auto; }
+.st-env .project-path { display: block; margin-top: 10px; overflow-wrap: anywhere; font-size: 12px; }
+.st-env .project-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.st-env .project-actions small { font-size: 12px; color: var(--text-secondary); }
+.st-env .project-picker { margin-top: 12px; }
+.st-env .project-picker label { font-size: 12px; color: var(--text-secondary); }
+.st-env .project-picker > div { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
+.st-env .project-picker input { flex: 1 1 220px; min-width: 0; padding: 7px 9px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; font-size: 13px; }
+.st-env .project-picker input:focus-visible { outline: 2px solid var(--accent-end); outline-offset: 2px; }

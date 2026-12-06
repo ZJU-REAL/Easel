@@ -1,4 +1,5 @@
-import type { ComponentType } from 'react';
+import { useState, type ComponentType } from 'react';
+import RemotionProject from './RemotionProject';
 import type { EnvTool } from '../lib/api';
 import {
   IconHexagon, IconFilm, IconFileCode, IconAudioWaveform, IconDatabase,
@@ -40,6 +41,8 @@ export default function EnvBoard({ tools, python, loading, error, jobs, anyRunni
   const total = tools.length;
   const okCount = tools.filter((t) => t.state === 'ok').length;
   const allDone = total > 0 && okCount === total;
+  const [revision, setRevision] = useState(0);
+  const refresh = () => { setRevision(value => value + 1); onRefresh(); };
   const pid = python ? python.split('\\').pop() : '';
 
   const groupTools = (gid: string) => tools.filter((t) => t.group === gid);
@@ -74,7 +77,7 @@ export default function EnvBoard({ tools, python, loading, error, jobs, anyRunni
           装完自动校验{pid ? ` · 目标解释器 ${pid}` : ''} · 给其他机器＝整个目录拷过去
         </span>
         <span className="spacer" />
-        <button className="btn btn-sm" onClick={onRefresh} disabled={loading || anyRunning}>
+        <button className="btn btn-sm" onClick={refresh} disabled={loading || anyRunning}>
           {loading ? '检测中…' : '重新检测'}
         </button>
         <button className="btn btn-sm btn-primary" onClick={runAll} disabled={anyRunning || allDone || !total}>
@@ -84,6 +87,7 @@ export default function EnvBoard({ tools, python, loading, error, jobs, anyRunni
       <div className="env-meter" role="progressbar" aria-label="环境就绪进度">
         <i style={{ transform: `scaleX(${total ? okCount / total : 0})` }} />
       </div>
+      <RemotionProject revision={revision} onChange={refresh} />
       {error ? <div className="env-error">{error}</div> : null}
       {loading && !tools.length ? (
         <div className="board"><div className="empty"><span className="spin" /> 正在体检环境…<span className="hint">（后台繁忙时可能稍慢，会自动重试）</span></div></div>
