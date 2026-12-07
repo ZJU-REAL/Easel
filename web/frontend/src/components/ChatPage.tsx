@@ -3,10 +3,10 @@ import MessageBubble from './MessageBubble';
 import QuestionCards from './QuestionCards';
 import BrushEntry from './BrushEntry';
 import RunRecovery from './RunRecovery';
-import type { ChatSession, ChatMessage, StreamState } from '../lib/store';
+import type { ChatSession, ChatMessage, InjectedSource, PendingInjection, StreamState } from '../lib/store';
 import { uploadFiles, adoptOversize } from '../lib/api';
 import type { UploadedFile } from '../lib/api';
-import { IconArrowUp, IconStop, IconPlus, IconFile } from './icons';
+import { IconArrowUp, IconStop, IconPlus, IconFile, IconArrowLeft, IconSideSession } from './icons';
 
 interface ChatPageProps {
   apiDirect: boolean;
@@ -23,8 +23,12 @@ interface ChatPageProps {
   onQuestionAnswered?: (questionId: string) => void;   // 某道问答题提交成功（App 记录答过，重放不再出现）
   onQuestionClosed?: (id: string, status: string) => void;
   sideCount?: number;                           // 当前主会话的旁路会话数量（角标）
-  onOpenSidePanel: (presetSideId?: string) => void; // 打开旁路会话面板（主会话→列表/指定旁路；旁路会话→其父会话的面板）
+  onOpenSidePanel: (presetSideId?: string) => void; // 打开旁路会话面板（仅主会话页调用，旁路会话页无此入口）
   onSelectSession: (id: string) => void;        // 旁路会话页「返回主会话」跳转
+  parentSessionId?: string;                     // 所属主会话 id（父会话已删除时为空 → 隐藏返回入口，避免跳到不存在的会话）
+  pendingInjections?: PendingInjection[];       // 已带回、待随下一次提问送达的旁路结论
+  onSendInjectionNow?: () => void;             // 立即把待带入结论作为一轮真实请求发出
+  onRemoveInjection?: (injectionId: string) => void; // 移除一条待带入结论
 }
 
 // 空态推荐（贴合 Easel 社媒创作场景）
@@ -41,13 +45,37 @@ function greeting(): string {
   return `${g}，想创作点什么？`;
 }
 
-export default function ChatPage({ apiDirect, session, stream, onSend, onStop, onResend, onQuestionAnswered, onQuestionClosed, sideCount, onOpenSidePanel, onSelectSession }: ChatPageProps) {
+/**
+ * 消息上的旁路结论来源说明。
+ * 「立即发送」时气泡正文本身就是带回内容 → 只留一行来源标签；
+ * 随用户提问自动带入时气泡是用户原话 → 折叠展开，让用户能读到带回了什么。
+ */
+function InjectedNote({ message, sources }: { message: ChatMessage; sources: InjectedSource[] }) {
+  const label = `⤷ 已带入旁路结论：${sources.map((src) => `「${src.sideTitle}」`).join('、')}`;
+  const hidden = sources.filter(
+    (src): src is InjectedSource & { text: string } =>
+      !!src.text && !message.content.includes(src.text),
+  );
+  if (!hidden.length) return <div className="chat-injected-tag">{label}</div>;
+  return (
+    <details className="chat-injected">
+      <summary className="chat-injected-tag">{label}</summary>
+      {hidden.map((src) => (
+        <div className="chat-injected-item" key={src.sideId}>
+          <span className="chat-injected-src">「{src.sideTitle}」</span>
+          <div className="chat-injected-text">{src.text}</div>
+        </div>
+      ))}
+    </details>
+  );
+}
+
+export default function ChatPage({ apiDirect, session, stream, onSend, onStop, onResend, onQuestionAnswered, onQuestionClosed, sideCount, onOpenSidePanel, onSelectSession, parentSessionId, pendingInjections, onSendInjectionNow, onRemoveInjection }: ChatPageProps) {
   const [input, setInput] = useState('');
   const [attachments, setAttachments] = useState<UploadedFile[]>([]);
   const [uploading, setUploading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [maxMb, setMaxMb] = useState(50);
-  const isSide = !!session.parentSessionId;
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -55,6 +83,12 @@ export default function ChatPage({ apiDirect, session, stream, onSend, onStop, o
 
   const isStreaming = !!stream;
   const isEmpty = session.messages.length === 0 && !isStreaming;
+  // 任务恢复面板只在「确实有悬空用户轮」且「不在流式中」时出现：
+  // 流式中这一轮正在被处理，不属于恢复场景；此时并发查询还会撞上 run 尚未落库而误报 404。
+  const lastRole = session.messages[session.messages.length - 1]?.role;
+  const recoveryTurnId = session.pendingTurnId && !isStreaming && lastRole === 'user'
+    ? session.pendingTurnId : undefined;
+  const queued = pendingInjections || [];
 
   useEffect(() => {
     fetch('/api/upload/limits').then((r) => r.json())
@@ -181,10 +215,36 @@ export default function ChatPage({ apiDirect, session, stream, onSend, onStop, o
     </div>
   );
 
+  // 待带入的旁路结论：随下一次提问送达；也可立即发送或逐条移除
+  const injectionBar = queued.length > 0 && (
+    <div className="chat-injection-bar">
+      <span className="chat-injection-label">
+        ⤷ 已带回 {queued.length} 条旁路结论，将随下一次提问一并送达
+      </span>
+      <div className="chat-injection-items">
+        {queued.map((entry) => (
+          <span className="chat-injection-chip" key={entry.id} title={entry.text}>
+            <span className="chat-injection-chip-title">{entry.sideTitle}</span>
+            {onRemoveInjection && (
+              <button className="chat-injection-x" onClick={() => onRemoveInjection(entry.id)} title="不带入了">×</button>
+            )}
+          </span>
+        ))}
+      </div>
+      {onSendInjectionNow && (
+        <button className="chat-injection-send" onClick={onSendInjectionNow} disabled={isStreaming}
+          title={isStreaming ? '主对话正在生成，结束后可立即发送' : '把带回结论作为一轮消息立即发送'}>
+          立即发送
+        </button>
+      )}
+    </div>
+  );
+
   // ---- 空态：居中欢迎页 ----
   if (isEmpty) {
     return (
       <div className="chat-page">
+        {injectionBar}
         <div className="chat-hero">
           <div className="chat-hero-brand">
             <img src="./static/easel-icon-transparent.png" alt="" />
@@ -217,21 +277,27 @@ export default function ChatPage({ apiDirect, session, stream, onSend, onStop, o
 
   return (
     <div className="chat-page">
-      {/* 旁路会话入口（对话页顶部）：主会话/旁路会话 → 打开侧会话面板（PulseStudio 式） */}
-      {(isSide || session.messages.length > 0) && (
+      {/* 对话页顶部入口：主会话 → 打开旁路面板；旁路会话 → 仅保留「返回主会话」，不在此处再开旁路 */}
+      {parentSessionId ? (
         <div className="chat-side-anchor">
-          {isSide && (
-            <button className="chat-side-btn" onClick={() => onSelectSession(session.parentSessionId!)}>
-              ← 主会话
-            </button>
-          )}
-          <button className="chat-side-btn"
-            onClick={() => onOpenSidePanel(isSide ? session.id : undefined)}>
-            ⤷ 旁路会话
+          <button className="chat-side-btn chat-side-icon"
+            onClick={() => onSelectSession(parentSessionId)}
+            title="返回所属主会话">
+            <IconArrowLeft size={15} />
+          </button>
+        </div>
+      ) : session.messages.length > 0 ? (
+        <div className="chat-side-anchor">
+          <button className="chat-side-btn chat-side-icon"
+            onClick={() => onOpenSidePanel(undefined)}
+            title={sideCount ? `旁路会话 · ${sideCount} 条` : '旁路会话（与主对话互不干扰）'}>
+            <IconSideSession size={15} />
             {!!sideCount && <span className="chat-side-count">{sideCount}</span>}
           </button>
         </div>
-      )}
+      ) : null}
+      {/* 待带入的旁路结论：随下一次提问送达；也可立即发送或逐条移除 */}
+      {injectionBar}
       <div className="chat-messages">
         <div className="chat-thread">
           {displayMessages.map((msg, i) => {
@@ -274,6 +340,9 @@ export default function ChatPage({ apiDirect, session, stream, onSend, onStop, o
                 stillWorking={live ? stream!.stillWorking : ''}
                 actions={actions}
               />
+              {!live && msg.injectedFrom && msg.injectedFrom.length > 0 && (
+                <InjectedNote message={msg} sources={msg.injectedFrom} />
+              )}
               {!live && msg.questions && <QuestionCards questions={msg.questions} onDone={onQuestionAnswered} onClosed={onQuestionClosed} />}
               </div>
             );
@@ -281,7 +350,7 @@ export default function ChatPage({ apiDirect, session, stream, onSend, onStop, o
           {isStreaming && (stream!.questions?.length ?? 0) > 0 && (
             <QuestionCards questions={stream!.questions || []} onDone={(qid) => onQuestionAnswered?.(qid)} onClosed={onQuestionClosed} />
           )}
-          {session.pendingTurnId && <RunRecovery key={session.pendingTurnId} turnId={session.pendingTurnId} />}
+          {recoveryTurnId && <RunRecovery key={recoveryTurnId} turnId={recoveryTurnId} />}
           <div ref={messagesEndRef} />
         </div>
       </div>

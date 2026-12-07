@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+ import { useState, useEffect, useCallback, useRef } from 'react';
 import Sidebar from './components/Sidebar';
 import type { Page } from './components/Sidebar';
 import ChatPage from './components/ChatPage';
@@ -29,8 +29,8 @@ import {
   loadActiveId,
   saveActiveId,
 } from './lib/store';
-import { deriveSideSession, isSeedOnlySideSession } from './lib/side-session';
-import type { ChatSession, ChatMessage, StreamState } from './lib/store';
+import { buildInjectionBlock, deriveSideSession, enqueueInjection, isSeedOnlySideSession } from './lib/side-session';
+import type { ChatSession, ChatMessage, InjectedSource, PendingInjection, StreamState } from './lib/store';
 
 const ONBOARDING_SEEN_KEY = 'easel_onboarding_seen';
 
@@ -242,7 +242,7 @@ export default function App() {
   // ---- 流式对话：状态与生命周期都放在 App（永不卸载），切页/切 ChatPage 都不中断/丢失 ----
   const [streams, setStreams] = useState<Record<string, StreamState>>({});
   const streamCtl = useRef<Record<string, AbortController>>({});
-  const streamAcc = useRef<Record<string, { content: string; thinking: string; steps: string[]; questions: ChatQuestion[] }>>({});
+  const streamAcc = useRef<Record<string, { content: string; thinking: string; steps: string[]; questions: ChatQuestion[]; turnId?: string }>>({});
   const finalizers = useRef(new Map<string, { owner: object; finish: () => void; timer?: ReturnType<typeof setTimeout> }>());
   const answeredRef = useRef<Set<string>>(new Set());   // 已提交答案的 question id：重放/恢复不再重现
   // ---- 打字机：分批到达的 token 按节奏吐给界面 ----
@@ -283,12 +283,20 @@ export default function App() {
     setStreams((p) => (p[sessionId] ? { ...p, [sessionId]: { ...p[sessionId], content: a.content } } : p));
   };
 
-  const appendAssistant = useCallback((sessionId: string, msg: ChatMessage, sessionKey?: string) => {
+  const appendAssistant = useCallback((sessionId: string, msg: ChatMessage, sessionKey?: string, turnId?: string) => {
     setSessions((prev) => {
-      const next = prev.map((s) =>
-        s.id === sessionId
-          ? { ...s, messages: [...s.messages, msg], sessionKey: sessionKey || s.sessionKey, pendingTurnId: undefined }
-          : s);
+      const next = prev.map((s) => {
+        if (s.id !== sessionId) return s;
+        // pendingTurnId 只在「本轮」收尾时清除：给了 turnId 就必须匹配，
+        // 否则（如旁路带回、历史补写）保留指针，避免破坏任务恢复。
+        const clearPending = turnId === undefined || s.pendingTurnId === turnId;
+        return {
+          ...s,
+          messages: [...s.messages, msg],
+          sessionKey: sessionKey || s.sessionKey,
+          ...(clearPending ? { pendingTurnId: undefined } : {}),
+        };
+      });
       saveSessions(next);
       return next;
     });
@@ -323,7 +331,7 @@ export default function App() {
           role: 'assistant', content: owner.content + (error ? `\n\nError: ${error.message}` : ''),
           thinking: owner.thinking || undefined, activity: owner.steps.join('\n') || undefined,
           questions: owner.questions.length ? [...owner.questions] : undefined,
-        }, sessionKey);
+        }, sessionKey, owner.turnId);
         clearStream(sessionId);
         try { sessionStorage.removeItem(`easel_pending_turn:${sessionId}`); } catch {}
       },
@@ -389,7 +397,7 @@ export default function App() {
       const next = prev.map((s) => (s.id === sessionId ? { ...s, pendingTurnId: turnId } : s));
       saveSessions(next); return next;
     });
-    const owner = { content: '', thinking: '', steps: [] as string[], questions: [] as ChatQuestion[] };
+    const owner = { content: '', thinking: '', steps: [] as string[], questions: [] as ChatQuestion[], turnId };
     streamAcc.current[sessionId] = owner;
     setStreams((prev) => ({ ...prev, [sessionId]: { content: '', thinking: '', activity: '', questions: [] } }));
     // 打字机队列：流式事件按批到达（OpenClaw 攒批），前端按字符节奏显示，体验逐字浮现。
@@ -451,10 +459,21 @@ export default function App() {
     const s = sessionsRef.current.find((x) => x.id === sessionId);
     if (s && isSeedOnlySideSession(s)) return;   // 旁路会话仅含 seed、未真实开局，无悬空轮可恢复
     const last = s?.messages[s.messages.length - 1];
-    if (!last || last.role !== 'user') return;   // 没有悬空的用户消息 = 无需恢复
+    if (!last || last.role !== 'user') {
+      // 没有悬空的用户消息 = 上一轮已正常收尾；残留的 pendingTurnId 是过期指针，清掉自愈，
+      // 否则任务恢复面板会一直挂着一个「记录不存在」的幽灵状态。
+      if (s?.pendingTurnId) {
+        setSessions((prev) => {
+          const next = prev.map((x) => (x.id === sessionId ? { ...x, pendingTurnId: undefined } : x));
+          saveSessions(next); return next;
+        });
+        try { sessionStorage.removeItem(`easel_pending_turn:${sessionId}`); } catch { /* ignore */ }
+      }
+      return;   // 没有悬空的用户消息 = 无需恢复
+    }
     let turnId = s.pendingTurnId;
     try { turnId = sessionStorage.getItem(`easel_pending_turn:${sessionId}`) || turnId; } catch { /* use persisted id */ }
-    const owner = { content: '', thinking: '', steps: [] as string[], questions: [] as ChatQuestion[] };
+    const owner = { content: '', thinking: '', steps: [] as string[], questions: [] as ChatQuestion[], turnId };
     streamAcc.current[sessionId] = owner;
     setStreams((p) => ({ ...p, [sessionId]: { content: '', thinking: '', activity: '⏳ 正在接回上一轮结果…', questions: [] } }));
     typingBuf.current[sessionId] = '';
@@ -529,18 +548,36 @@ export default function App() {
   }, [activeSessionId, resumePendingTurn]);
 
   // 落用户消息（可选先把 messages 截断到 truncateAt）→ 启动流。retry/edit 都走这里。
+  // options.skipInjections：调用方已自行拼好 payload（「立即发送带回」），不再消费待带入队列。
   const sendUserAndStream = useCallback((
     sessionId: string,
     displayText: string,
     attachments: UploadedFile[] = [],
     legacyAgentText?: string,
     truncateAt?: number,
+    options?: { skipInjections?: boolean; injectedFrom?: InjectedSource[] },
   ) => {
     const visible = displayText.trim();
     const agentMessage = (legacyAgentText || displayText).trim();
     if ((!agentMessage && attachments.length === 0) || streamCtl.current[sessionId] || streamAcc.current[sessionId]) return;
     const cur = sessionsRef.current.find((s) => s.id === sessionId);
     const persona = availablePersona(cur?.persona || selectedPersona, personasLoaded ? personas : null) || undefined;
+    // 旁路会话首轮真实发送：把 seed（交接上下文）前置拼进发往后端的消息，
+    // 让服务端会话历史以快照开局；首个回复落库后 isSeedOnlySideSession 变 false，自然停止拼接。
+    const seedPrefix = cur && isSeedOnlySideSession(cur) ? cur.messages[0].content + '\n\n' : '';
+    // 主会话的待带入队列随这一次真实请求送达（不额外造一轮对话）。
+    // 重试/编辑重发复用已固化的 agentContent，不重复消费队列。
+    const consumed: PendingInjection[] =
+      options?.skipInjections || legacyAgentText || truncateAt != null ? [] : (cur?.pendingInjections || []);
+    const consumedIds = new Set(consumed.map((entry) => entry.id));
+    const injectionBlock = consumed.length ? buildInjectionBlock(consumed) : '';
+    // 实际发往后端的 payload 固化进 agentContent：重试时直接复用，seed / 注入块都不会丢。
+    const payload = seedPrefix + injectionBlock + agentMessage;
+    const injectedFrom = options?.injectedFrom?.length
+      ? options.injectedFrom
+      : (consumed.length
+        ? consumed.map((entry) => ({ sideId: entry.sideId, sideTitle: entry.sideTitle, text: entry.text }))
+        : undefined);
     setSessions((prev) => {
       const next = prev.map((s) => {
         if (s.id !== sessionId) return s;
@@ -551,8 +588,12 @@ export default function App() {
             role: 'user',
             content: visible,
             ...(attachments.length ? { attachments } : {}),
-            ...(legacyAgentText && legacyAgentText !== visible ? { agentContent: legacyAgentText } : {}),
+            ...(payload !== visible ? { agentContent: payload } : {}),
+            ...(injectedFrom ? { injectedFrom } : {}),
           } as ChatMessage],
+          ...(consumedIds.size
+            ? { pendingInjections: (s.pendingInjections || []).filter((entry) => !consumedIds.has(entry.id)) }
+            : {}),
         };
         updateSessionTitle(updated);
         return updated;
@@ -560,11 +601,7 @@ export default function App() {
       saveSessions(next);
       return next;
     });
-    // 旁路会话首轮真实发送：把 seed（交接上下文）前置拼进发往后端的消息，
-    // 让服务端会话历史以快照开局（spec 方案 A「发出」半句）；首个回复落库后
-    // isSeedOnlySideSession 变 false，自然停止拼接。气泡展示仍是用户原文。
-    const seedPrefix = cur && isSeedOnlySideSession(cur) ? cur.messages[0].content + '\n\n' : '';
-    startStream(sessionId, seedPrefix + agentMessage, persona, attachments);
+    startStream(sessionId, payload, persona, attachments);
   }, [selectedPersona, startStream, personas, personasLoaded]);
 
   const handleSendMessage = useCallback((sessionId: string, displayText: string, attachments?: UploadedFile[]) => {
@@ -629,13 +666,69 @@ export default function App() {
     setPanelOpen(false);
     setPanelSideId(null);
   }, []);
-  // 带回主会话：面板内编辑好的摘要以一条 assistant 消息写入主会话（用户可选动作，不自动回灌）
+  // 带回主会话：结论进入父会话的「待带入队列」（持久化），随下一次真实请求送达。
+  // 不再本地 append 一条 assistant 消息——那条消息进不了服务端 transcript（模型收不到），
+  // 且会误清父会话的 pendingTurnId、破坏任务恢复。
   const handleSideBringBack = useCallback((sideId: string, summary: string) => {
     const side = sessionsRef.current.find((s) => s.id === sideId);
     if (!side?.parentSessionId) return;
-    const text = `【旁路会话 · 结论带回】来自旁路会话「${side.title}」：\n\n${summary.trim()}`;
-    appendAssistant(side.parentSessionId, { role: 'assistant', content: text });
-  }, [appendAssistant]);
+    const text = summary.trim();
+    if (!text) return;
+    const parentId = side.parentSessionId;
+    const entry: PendingInjection = {
+      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+      sideId: side.id,
+      sideTitle: side.title,
+      text,
+      createdAt: Date.now(),
+    };
+    setSessions((prev) => {
+      const next = prev.map((s) => (s.id === parentId
+        ? { ...s, pendingInjections: enqueueInjection(s.pendingInjections, entry) }
+        : s));
+      saveSessions(next);
+      return next;
+    });
+  }, []);
+
+  // 立即发送待带入结论：作为父会话的一条真实用户消息发出（流式中不可用，由 UI 禁用）。
+  const handleSendInjectionNow = useCallback((parentId: string) => {
+    // 流式中先退出：否则队列已被清空、sendUserAndStream 又因占用早退，结论会静默丢失
+    if (streamCtl.current[parentId] || streamAcc.current[parentId]) return;
+    const parent = sessionsRef.current.find((s) => s.id === parentId);
+    const queue = parent?.pendingInjections || [];
+    if (!queue.length) return;
+    const block = buildInjectionBlock(queue);
+    if (!block) return;
+    const ids = new Set(queue.map((entry) => entry.id));
+    setSessions((prev) => {
+      const next = prev.map((s) => (s.id === parentId
+        ? { ...s, pendingInjections: (s.pendingInjections || []).filter((entry) => !ids.has(entry.id)) }
+        : s));
+      saveSessions(next);
+      return next;
+    });
+    // 气泡显示带回正文（用户能读到带回了什么）；注入块带边界标记经 agentContent 送达并固化，
+    // 重试可复现同一 payload。二者内容同源，只是展示形态不同。
+    const display = `【旁路会话 · 结论带回】\n\n${queue
+      .map((entry) => `来自旁路会话「${entry.sideTitle}」：\n${entry.text}`)
+      .join('\n\n')}`;
+    sendUserAndStream(parentId, display, [], block, undefined, {
+      skipInjections: true,
+      injectedFrom: queue.map((entry) => ({ sideId: entry.sideId, sideTitle: entry.sideTitle, text: entry.text })),
+    });
+  }, [sendUserAndStream]);
+
+  // 移除一条待带入结论（用户反悔时不带入）
+  const handleRemoveInjection = useCallback((parentId: string, injectionId: string) => {
+    setSessions((prev) => {
+      const next = prev.map((s) => (s.id === parentId
+        ? { ...s, pendingInjections: (s.pendingInjections || []).filter((entry) => entry.id !== injectionId) }
+        : s));
+      saveSessions(next);
+      return next;
+    });
+  }, []);
 
   const handleSessionRename = useCallback((id: string, title: string) => {
     const t = title.trim();
@@ -705,6 +798,12 @@ export default function App() {
     const target = sessions.find(s => s.id === id);
     if (target) {
       setSelectedPersona(target.persona || '');
+      // 选中旁路会话 = 进入它的完整页面：关闭挂在父会话上的面板，
+      // 否则面板会跟着显示「新建旁路会话」，造成「在侧会话里还能再开侧会话」的错觉。
+      if (target.parentSessionId) {
+        setPanelOpen(false);
+        setPanelSideId(null);
+      }
     }
     setCurrentPage('chat');
   }, [sessions]);
@@ -783,6 +882,30 @@ export default function App() {
     void refreshPersonas().catch(() => {});
   }, [refreshPersonas]);
 
+  // 答题回调按 sessionId 参数化：主对话与旁路会话共用同一套落库/去重逻辑
+  const handleQuestionAnswered = useCallback((sessionId: string, qid: string) => {
+    answeredRef.current.add(qid);
+    closeQuestion(sessionId, { id: qid, status: 'answered' });
+    // 已答题从流式状态中移除——切走/切回会话都不再重现（组件内部 state 会在重挂时清零，只藏不移除没用）
+    const a = streamAcc.current[sessionId];
+    if (a) {
+      const before = a.questions.length;
+      const kept = a.questions.filter((q) => q.id !== qid);
+      if (kept.length !== before) {
+        a.questions = kept;
+        setStreams((p) => {
+          const cur = p[sessionId];
+          if (!cur) return p;
+          return { ...p, [sessionId]: { ...cur, questions: [...kept] } };
+        });
+      }
+    }
+  }, [closeQuestion]);
+
+  const handleQuestionClosed = useCallback((sessionId: string, id: string, status: string) => {
+    closeQuestion(sessionId, { id, status });
+  }, [closeQuestion]);
+
   // 流式生命周期在 App，页面切换随意——ChatPage 可自由卸载/重挂，回来从 props 读流式态即可。
   const renderPage = () => {
     switch (currentPage) {
@@ -816,42 +939,32 @@ export default function App() {
             onResend={(userIndex, displayText, attachments, legacyAgentText) => handleResend(
               activeSession.id, userIndex, displayText, attachments, legacyAgentText,
             )}
-            onQuestionAnswered={(qid) => {
-              answeredRef.current.add(qid);
-              closeQuestion(activeSession.id, { id: qid, status: 'answered' });
-              // 已答题从流式状态中移除——切走/切回会话都不再重现（组件内部 state 会在重挂时清零，只藏不移除没用）
-              const a = streamAcc.current[activeSession.id];
-              if (a) {
-                const before = a.questions.length;
-                const kept = a.questions.filter((q) => q.id !== qid);
-                if (kept.length !== before) {
-                  a.questions = kept;
-                  setStreams((p) => {
-                    const cur = p[activeSession.id];
-                    if (!cur) return p;
-                    return { ...p, [activeSession.id]: { ...cur, questions: [...kept] } };
-                  });
-                }
-              }
-            }}
-            onQuestionClosed={(id, status) => closeQuestion(activeSession.id, { id, status })}
+            onQuestionAnswered={(qid) => handleQuestionAnswered(activeSession.id, qid)}
+            onQuestionClosed={(id, status) => handleQuestionClosed(activeSession.id, id, status)}
             // 旁路会话入口（对话页顶部）：按钮打开侧会话面板；旁路会话页额外给「← 主会话」跳转
             sideCount={activeSession.parentSessionId ? 0 : sessions.filter((s) => s.parentSessionId === activeSession.id).length}
             onOpenSidePanel={handleOpenSidePanel}
             onSelectSession={handleSessionSelect}
+            parentSessionId={activeSession.parentSessionId && panelMain ? activeSession.parentSessionId : undefined}
+            pendingInjections={activeSession.parentSessionId ? [] : (activeSession.pendingInjections || [])}
+            onSendInjectionNow={() => handleSendInjectionNow(activeSession.id)}
+            onRemoveInjection={(injectionId) => handleRemoveInjection(activeSession.id, injectionId)}
             />
-            {panelOpen && panelMain && (
+            {/* 面板只属于主会话页：旁路会话页不再暴露任何派生入口（数据层 handleSessionDerive 同样拦截） */}
+            {panelOpen && panelMain && !activeSession.parentSessionId && (
               <SideSessionPanel
                 mainSession={panelMain}
                 sideSessions={panelSides}
                 openSideId={panelSideId && panelSides.some((s) => s.id === panelSideId) ? panelSideId : null}
-                stream={panelSideId ? streams[panelSideId] : undefined}
+                streams={streams}
                 onClose={handleCloseSidePanel}
                 onSelectSide={setPanelSideId}
                 onDerive={(turns) => handleSessionDerive(panelMain.id, turns)}
                 onSend={handleSendMessage}
                 onStop={handleStopStream}
                 onBringBack={handleSideBringBack}
+                onQuestionAnswered={handleQuestionAnswered}
+                onQuestionClosed={handleQuestionClosed}
                 onDeleteSide={(id) => {
                   // 面板内删除旁路会话：若正在 chat 模式打开中，退回列表模式
                   handleSessionDelete(id);

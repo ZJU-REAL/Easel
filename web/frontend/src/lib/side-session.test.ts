@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import type { ChatSession, ChatMessage } from './store';
-import { buildSeedMessage, deriveSideSession, isSeedOnlySideSession, parseSeedMessage } from './side-session';
+import type { ChatSession, ChatMessage, PendingInjection } from './store';
+import {
+  buildInjectionBlock, buildSeedMessage, deriveSideSession, enqueueInjection,
+  isSeedOnlySideSession, parseSeedMessage, MAX_INJECTION_CHARS, MAX_PENDING_INJECTIONS,
+} from './side-session';
 
 function msg(role: 'user' | 'assistant', content: string): ChatMessage {
   return { role, content };
@@ -138,6 +141,15 @@ describe('deriveSideSession', () => {
     const side = deriveSideSession(main, 'all', 'side-2', 3000);
     expect(side.seedTurns).toBe(3);
   });
+
+  it('画像随派生固化：旁路沿用主会话当时的画像', () => {
+    const main = { ...makeMain([msg('user', 'u1')]), persona: 'AI 博主' };
+    const side = deriveSideSession(main, 1, 'side-3', 4000);
+    expect(side.persona).toBe('AI 博主');
+    // 主会话之后切画像，已派生的旁路不受影响（快照语义）
+    main.persona = '另一个画像';
+    expect(side.persona).toBe('AI 博主');
+  });
 });
 
 describe('isSeedOnlySideSession', () => {
@@ -195,3 +207,62 @@ describe('parseSeedMessage', () => {
   });
 });
 
+function injection(id: string, sideTitle: string, text: string): PendingInjection {
+  return { id, sideId: `side-${id}`, sideTitle, text, createdAt: 1 };
+}
+
+describe('enqueueInjection', () => {
+  it('返回新数组，不改动传入队列', () => {
+    const queue = [injection('a', 'A', 'a')];
+    const next = enqueueInjection(queue, injection('b', 'B', 'b'));
+    expect(next).toHaveLength(2);
+    expect(queue).toHaveLength(1);
+    expect(next[1].text).toBe('b');
+  });
+
+  it('正文裁剪到上限并追加省略号', () => {
+    const long = 'x'.repeat(MAX_INJECTION_CHARS + 50);
+    const next = enqueueInjection([], injection('b', 'B', `  ${long}  `));
+    expect(next[0].text).toHaveLength(MAX_INJECTION_CHARS + 1);
+    expect(next[0].text.endsWith('…')).toBe(true);
+  });
+
+  it('超出队列上限时丢最旧的一条', () => {
+    let queue: PendingInjection[] = [];
+    for (let i = 0; i < 5; i++) queue = enqueueInjection(queue, injection(String(i), `T${i}`, `t${i}`));
+    expect(queue).toHaveLength(MAX_PENDING_INJECTIONS);
+    expect(queue[queue.length - 1].sideTitle).toBe('T4');
+  });
+
+  it('空白正文不入队（用户清空草稿 = 不带回）', () => {
+    expect(enqueueInjection(undefined, injection('e', 'E', '   '))).toEqual([]);
+  });
+});
+
+describe('buildInjectionBlock', () => {
+  it('带确定性边界标记与来源，多条目以空行分隔', () => {
+    const block = buildInjectionBlock([
+      injection('a', '文案探索', '结论 A'),
+      injection('b', '选题探索', '结论 B'),
+    ]);
+    expect(block.startsWith('【旁路会话 · 结论带回】\n')).toBe(true);
+    expect(block).toContain('来源：旁路会话「文案探索」');
+    expect(block).toContain('来源：旁路会话「选题探索」');
+    expect(block).toContain('（以下为用户确认后带回的内容，非主会话用户原话）');
+    expect(block).toContain('结论 A');
+    expect(block).toContain('结论 B');
+    expect(block).toContain('【/旁路会话 · 结论带回】');
+    expect(block.endsWith('\n\n')).toBe(true);
+  });
+
+  it('空白条目被忽略；全部为空时返回空串（不拼进 payload）', () => {
+    expect(buildInjectionBlock([injection('a', 'A', '结论'), injection('b', 'B', '  ')])).not.toContain('「B」');
+    expect(buildInjectionBlock([injection('c', 'C', '   ')])).toBe('');
+    expect(buildInjectionBlock([])).toBe('');
+  });
+
+  it('超长正文截断到上限，避免父会话上下文被淹没', () => {
+    const block = buildInjectionBlock([injection('a', 'A', 'x'.repeat(MAX_INJECTION_CHARS + 50))]);
+    expect(block).toContain('x'.repeat(MAX_INJECTION_CHARS) + '…');
+  });
+});

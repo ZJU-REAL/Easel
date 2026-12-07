@@ -1,7 +1,14 @@
-import type { ChatMessage, ChatSession } from './store';
+import type { ChatMessage, ChatSession, PendingInjection } from './store';
 
 /** 快照单条消息的最大字符数，超出截断并追加省略号。 */
 const SNIPPET_MAX_CHARS = 2000;
+/** 待带入队列上限：超出时丢最旧的一条，避免父会话上下文被旁路结论淹没。 */
+export const MAX_PENDING_INJECTIONS = 3;
+/** 单条带回正文上限：超出截断（用户可在表单里编辑，不静默膨胀 payload）。 */
+export const MAX_INJECTION_CHARS = 2000;
+/** 注入块边界标记：确定性、可审计，模型据此区分「用户原话」与「旁路结论」。 */
+const INJECTION_OPEN = '【旁路会话 · 结论带回】';
+const INJECTION_CLOSE = '【/旁路会话 · 结论带回】';
 /** seed 消息首行前缀（识别与前端卡片化渲染用） */
 const SEED_HEADER_PREFIX = '【旁路会话 · 交接上下文】';
 /** 快照模板首行文案（spec 逐字值），`<标题>` / `<N>` 为占位。 */
@@ -71,6 +78,8 @@ export function deriveSideSession(
     parentSessionId: main.id,
     derivedAt: now,
     seedTurns: turns === 'all' ? main.messages.length : turns,
+    // 画像随派生固化：旁路沿用主会话当时的画像，父会话之后切画像不会串味
+    persona: main.persona,
   };
 }
 
@@ -117,4 +126,47 @@ export function parseSeedMessage(content: string): ParsedSeedMessage | null {
     else if (items.length > 0) items[items.length - 1].content += '\n' + line;
   }
   return { mainTitle: m[1], turnsLabel: m[2], items };
+}
+
+/**
+ * 构建「结论带回」注入块：每条待带入结论一个带边界标记的段落。
+ * 纯函数；正文为空或全空白的条目被忽略（用户清空草稿 = 不带回）。
+ * 返回空串表示没有可带入内容，调用方不应拼进 payload。
+ */
+export function buildInjectionBlock(entries: PendingInjection[]): string {
+  const blocks = entries
+    .map((entry) => {
+      const text = entry.text.trim();
+      if (!text) return '';
+      const body = text.length > MAX_INJECTION_CHARS
+        ? text.slice(0, MAX_INJECTION_CHARS) + '…'
+        : text;
+      return [
+        INJECTION_OPEN,
+        `来源：旁路会话「${entry.sideTitle}」`,
+        '（以下为用户确认后带回的内容，非主会话用户原话）',
+        body,
+        INJECTION_CLOSE,
+      ].join('\n');
+    })
+    .filter(Boolean);
+  return blocks.length ? blocks.join('\n\n') + '\n\n' : '';
+}
+
+/**
+ * 入队一条待带入结论：裁剪正文、限制队列长度（超限丢最旧）。
+ * 纯函数，返回新数组；不改动传入的队列。
+ */
+export function enqueueInjection(
+  queue: PendingInjection[] | undefined,
+  entry: PendingInjection
+): PendingInjection[] {
+  const text = entry.text.trim();
+  if (!text) return queue ? [...queue] : [];
+  const normalized: PendingInjection = {
+    ...entry,
+    text: text.length > MAX_INJECTION_CHARS ? text.slice(0, MAX_INJECTION_CHARS) + '…' : text,
+  };
+  const next = [...(queue || []), normalized];
+  return next.slice(-MAX_PENDING_INJECTIONS);
 }
