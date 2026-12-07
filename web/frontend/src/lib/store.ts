@@ -8,6 +8,23 @@ export interface ChatMessage {
   thinking?: string;   // 模型思考过程（隐思考），流式结束后持久保留
   activity?: string;   // 工具/执行活动步骤（换行分隔），持久保留
   questions?: ChatQuestion[];
+  injectedFrom?: InjectedSource[]; // 该条用户消息带入过哪些旁路会话结论（仅审计展示）
+}
+
+/** 旁路会话结论带回的来源标记（渲染在父会话用户消息上，可展开查看带回正文） */
+export interface InjectedSource {
+  sideId: string;
+  sideTitle: string;
+  text?: string;   // 带回正文快照：让用户在会话里能读到带回了什么，而不只是一个标签
+}
+
+/** 待带入主会话的旁路结论（持久化在会话上，随下一次真实请求送达） */
+export interface PendingInjection {
+  id: string;
+  sideId: string;
+  sideTitle: string;
+  text: string;
+  createdAt: number;
 }
 
 export interface ChatSession {
@@ -19,6 +36,10 @@ export interface ChatSession {
   sessionKey?: string;  // OpenClaw 的 session key，用于后端删除
   pendingTurnId?: string; // 进行中的可重连 job；浏览器重开后继续按 eventId 续流
   archived?: boolean;   // 归档：从 History 主列表移到「已归档」区
+  parentSessionId?: string; // 血缘：派生自哪个主会话（旁路会话独有）
+  derivedAt?: number;   // 派生时间戳（旁路会话独有）
+  seedTurns?: number;   // 派生时携带的快照轮数（旁路会话独有）
+  pendingInjections?: PendingInjection[]; // 已带回但尚未送达主会话的旁路结论（父会话独有）
 }
 
 /** 进行中的流式状态（存于 App，不随页面切换/ChatPage 卸载而丢失）。 */

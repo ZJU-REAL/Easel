@@ -102,6 +102,16 @@ export const IconPlus = ({ size, className, strokeWidth }: P) => (
 export const IconChevron = ({ size, className, strokeWidth }: P) => (
   <svg {...svg(size, strokeWidth)} className={className}><path d="m9 18 6-6-6-6" /></svg>
 );
+export const IconArrowLeft = ({ size, className, strokeWidth }: P) => (
+  <svg {...svg(size, strokeWidth)} className={className}><path d="M19 12H5" /><path d="m12 19-7-7 7-7" /></svg>
+);
+// 旁路会话：分叉支线（git-branch 风格），表示从主会话派生的独立探索
+export const IconSideSession = ({ size, className, strokeWidth }: P) => (
+  <svg {...svg(size, strokeWidth)} className={className}>
+    <circle cx="6" cy="18" r="3" /><circle cx="18" cy="6" r="3" />
+    <path d="M6 15V6a3 3 0 0 1 3-3h3" /><path d="M18 9a9 9 0 0 1-9 9" />
+  </svg>
+);
 
 // ---- 分类图标（SKILL 卡 / Outputs 文件）----
 export const IconVideo = ({ size, className, strokeWidth }: P) => (
