@@ -148,6 +148,14 @@ function Invoke-NativeCapture([string]$Exe, [string[]]$Arguments) {
     }
     return [pscustomobject]@{ Ok = ($code -eq 0); Output = $out; Code = $code }
 }
+# faster-whisper 依赖 onnxruntime；onnxruntime 只发 wheel 不发 sdist，Windows wheel 目前只到 CPython 3.14。
+# 用 3.15 等更新的 Python 建 venv 时，pip 会报 faster-whisper 与 onnxruntime 依赖冲突（#223）。
+# onnxruntime 发布新 Python 版本的 wheel 后，再上调这个上限。
+$PythonMaxMinor = 14
+function Test-SupportedPython([string]$Exe, [string[]]$Arguments = @()) {
+    $check = "import sys; raise SystemExit(0 if (3, 10) <= sys.version_info[:2] <= (3, $PythonMaxMinor) else 1)"
+    return (Invoke-NativeCapture $Exe ($Arguments + @('-c', $check))).Ok
+}
 
 function Invoke-OpenClawRaw([string[]]$Arguments) {
     return (Invoke-NativeCapture 'openclaw' $Arguments)
@@ -349,14 +357,20 @@ if ($SkipOpenClaw) {
     $nodeOk = ($nodeParts[0] -eq 20 -and $nodeParts[1] -ge 19) -or ($nodeParts[0] -eq 22 -and $nodeParts[1] -ge 12) -or ($nodeParts[0] -ge 23)
 }
 if (-not $nodeOk) { Fail '当前 Node.js 不满足安装依赖；仅安装 Web 需要 20.19+（20.x）或 22.12+，安装 openclaw@latest 需要 24.22.1+（24.x）或 26.12.1+。' }
-$pythonCommand = (Get-Command python -ErrorAction SilentlyContinue).Source
-# 这是一次可用性探测：python 存在但跑不起来（典型是 Windows 应用商店的占位 python.exe）
-# 时要安静地换下一个候选，不能让它抛 NativeCommandError 把安装打断。
-if ($pythonCommand -and -not (Invoke-NativeCapture $pythonCommand @('--version')).Ok) { $pythonCommand = $null }
-if (-not $pythonCommand -and (Get-Command py -ErrorAction SilentlyContinue)) { $pythonCommand = (Get-Command py).Source; $pythonArgs = @('-3') } else { $pythonArgs = @() }
-if (-not $pythonCommand) { Fail '未找到可运行的 Python 3；请安装 Python 3.10+。' }
-& $pythonCommand @pythonArgs -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)'
-if ($LASTEXITCODE -ne 0) { Fail 'Python 3.10+ 是必需依赖。' }
+# 先用 PATH 上的 python；它跑不起来（典型是 Windows 应用商店的占位 python.exe）或版本不受支持时，
+# 再通过 py 启动器从新到旧找一个受支持的版本。探测都走 Invoke-NativeCapture，
+# 失败只换下一个候选，不会抛 NativeCommandError 把安装打断。
+$pythonCommand = $null; $pythonArgs = @()
+$pathPython = (Get-Command python -ErrorAction SilentlyContinue).Source
+if ($pathPython -and (Test-SupportedPython $pathPython)) { $pythonCommand = $pathPython }
+$pyLauncher = (Get-Command py -ErrorAction SilentlyContinue).Source
+if (-not $pythonCommand -and $pyLauncher) {
+    foreach ($minor in $PythonMaxMinor..10) {
+        if (Test-SupportedPython $pyLauncher @("-3.$minor")) { $pythonCommand = $pyLauncher; $pythonArgs = @("-3.$minor"); break }
+    }
+}
+if (-not $pythonCommand) { Fail "未找到受支持的 Python（需要 3.10 至 3.$($PythonMaxMinor)）。faster-whisper 依赖的 onnxruntime 还没有更新 Python 版本的 Windows wheel。请安装 Python 3.12（winget install Python.Python.3.12）后重试。" }
+if ((Test-Path $Python) -and -not (Test-SupportedPython $Python)) { Fail "现有 .venv 的 Python 版本不受支持（需要 3.10 至 3.$($PythonMaxMinor)）。请删除 $Venv 后重新运行 setup.ps1。" }
 if (-not (Test-Path $Venv)) { Info '创建 Python 虚拟环境...'; & $pythonCommand @pythonArgs -m venv $Venv }
 if (-not (Test-Path $Python)) { Fail 'Python venv 创建失败。' }
 Ok '系统环境检查完成'

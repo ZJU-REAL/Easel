@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -88,6 +89,43 @@ if ($env:Path -ne $expectedPath) { throw 'Process PATH was lost or registry PATH
         capture_output=True, text=True, timeout=60,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_python_selection_skips_versions_without_onnxruntime_wheels() -> None:
+    """#223：PATH 上是 3.15 时，不能直接拿它建 venv，要换 py 启动器里受支持的版本。"""
+    text = _read(SETUP_PS1)
+    assert "$PythonMaxMinor = 14" in text
+    assert "foreach ($minor in $PythonMaxMinor..10)" in text
+    assert "$pythonArgs = @('-3')" not in text
+    assert "(Test-Path $Python) -and -not (Test-SupportedPython $Python)" in text
+
+
+@pytest.mark.parametrize("shell_name", ["powershell", "pwsh"])
+@pytest.mark.parametrize(("max_minor", "expected"), [(14, "True"), (sys.version_info[1] - 1, "False")])
+def test_supported_python_probe_in_powershell(
+    shell_name: str, max_minor: int, expected: str, tmp_path: Path,
+) -> None:
+    executable = shutil.which(shell_name)
+    if not executable:
+        pytest.skip(f"{shell_name} is unavailable")
+    text = _read(SETUP_PS1)
+    start = text.index("function Invoke-NativeCapture")
+    end = text.index("\n}", text.index("function Test-SupportedPython")) + 2
+    script = tmp_path / "python-probe.ps1"
+    script.write_text(
+        "$ErrorActionPreference = 'Stop'\n"
+        + text[start:end]
+        + f"\n$PythonMaxMinor = {max_minor}\n"
+        + f"Write-Output (Test-SupportedPython '{sys.executable}')\n",
+        encoding="utf-8-sig",
+    )
+    result = subprocess.run(
+        [executable, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+         "-File", str(script)],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.strip() == expected
 
 
 def test_all_non_ascii_ps1_files_keep_bom() -> None:
