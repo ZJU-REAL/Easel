@@ -358,8 +358,11 @@ PLATFORMS: dict[str, dict] = {
         # 国际站要外网可达：needs_proxy → 优先 EASEL_PROXY/TWITTER_X_PROXY/https_proxy 显式代理，
         # 没配则不加 --no-proxy-server，让 Chromium 回退系统代理（TUN/系统级 VPN 用户）。
         "needs_proxy": True,
-        # 代理链路冷启动 + X 首页重，默认 10s 导航超时太短
+        # 代理链路冷启动 + X 首页重，默认 10s 导航 / 7s 渲染等待太短
         "login_navigation_timeout_ms": 30000,
+        "login_settle_ms": 20000,
+        "login_cookie_names": ("auth_token", "ct0"),
+        "login_cookie_domains": ("x.com", "twitter.com"),
         "media_optional": True,  # 纯文字推文合法；图/视频可选（取第一个媒体文件）
         # 已登录标志：左侧导航底部账号切换按钮只在登录后渲染；data-testid 是 X 上最稳定的锚点
         "login_check": "[data-testid='SideNav_AccountSwitcher_Button']",
@@ -1446,6 +1449,7 @@ def _settle_login(page, cfg: dict, max_ms: int = 7000) -> None:
     负向信号（跳回 login.html）可靠，不依赖 login_check 选择器是否准确。"""
     deadline = time.time() + max_ms / 1000
     checks = [x.strip() for x in (cfg.get("login_check") or "").split(",") if x.strip()]
+    out_checks = [x.strip() for x in (cfg.get("logged_out_selector") or "").split(",") if x.strip()]
     while time.time() < deadline:
         try:
             u = (page.url or "").lower()
@@ -1453,6 +1457,13 @@ def _settle_login(page, cfg: dict, max_ms: int = 7000) -> None:
             u = ""
         if any(m in u for m in _LOGIN_MARKERS):
             return  # 已跳到登录/验证页 → 明确未登录
+        for s in out_checks:
+            try:
+                el = page.query_selector(s)
+                if el and el.is_visible():
+                    return  # 命中可见的登出墙/登录按钮 → 明确未登录，无需傻等剩余 settle 时间
+            except Exception:
+                pass
         for s in checks:
             try:
                 el = page.query_selector(s)
@@ -1582,6 +1593,43 @@ def _capture_qr(page, qr_out, cfg) -> None:
     _crop_qr(page, qr_out, cfg)
 
 
+def _close_browser_quietly(browser) -> None:
+    if browser is None:
+        return
+    try:
+        browser.close()
+    except Exception:
+        pass
+
+
+def _auth_cookie_snapshot(browser, cfg: dict) -> tuple[tuple[str, str, str], ...] | None:
+    """读取平台声明的必选认证 Cookie 快照；仅用于窗口登录模式识别「刚写入新会话票据」。
+    全部目标 Cookie 均存在且非空时返回排序元组，否则返回 None（读取失败或未配置亦返回 None）。"""
+    names = tuple(cfg.get("login_cookie_names") or ())
+    if not names:
+        return None
+    domains = tuple((d or "").lower().lstrip(".") for d in (cfg.get("login_cookie_domains") or ()) if d)
+    try:
+        cookies = browser.cookies() or []
+    except Exception:
+        return None
+    matched: list[tuple[str, str, str]] = []
+    seen_names: set[str] = set()
+    for cookie in cookies:
+        name = str(cookie.get("name") or "")
+        value = str(cookie.get("value") or "")
+        if name not in names or not value:
+            continue
+        domain = str(cookie.get("domain") or "").lower().lstrip(".")
+        if domains and not any(domain == d or domain.endswith(f".{d}") for d in domains):
+            continue
+        matched.append((domain, name, value))
+        seen_names.add(name)
+    if not all(req in seen_names for req in names):
+        return None
+    return tuple(sorted(matched))
+
+
 def _probe_logged_in(browser, cfg: dict) -> bool:
     """用辅助页 goto 发布页探测登录态——针对扫码成功后停在 passport/login 域、
     不自动跳回创作者中心的平台（快手实测：点『立即登录』跳 passport，扫码后停在 passport
@@ -1591,8 +1639,8 @@ def _probe_logged_in(browser, cfg: dict) -> bool:
     try:
         probe = browser.new_page()
         _navigate_login(probe, cfg.get("login_probe_url") or cfg.get("publish_url") or cfg["login_url"],
-                        timeout_ms=5000)
-        _settle_login(probe, cfg, max_ms=4000)
+                        timeout_ms=cfg.get("login_navigation_timeout_ms", 5000))
+        _settle_login(probe, cfg, max_ms=cfg.get("login_settle_ms", 4000))
         return _is_logged_in(probe, cfg)
     except Exception:
         return False
@@ -1602,6 +1650,30 @@ def _probe_logged_in(browser, cfg: dict) -> bool:
                 probe.close()
             except Exception:
                 pass
+
+
+def _verify_profile_logged_in(playwright, profile: Path, cfg: dict, platform: str) -> tuple[bool, str]:
+    """窗口登录写入新认证 Cookie 后若用户顺手关闭窗口，用同持久化目录做一次 headless 复核。"""
+    verify_browser = None
+    try:
+        verify_browser = playwright.chromium.launch_persistent_context(
+            str(profile), headless=True, locale="zh-CN",
+            **_launch_kwargs(cfg, platform, headless=True))
+        page = verify_browser.pages[0] if verify_browser.pages else verify_browser.new_page()
+        _navigate_login(
+            page,
+            cfg.get("whoami_url") or cfg.get("login_probe_url") or cfg["publish_url"],
+            timeout_ms=cfg.get("login_navigation_timeout_ms", 10000),
+        )
+        _settle_login(page, cfg, max_ms=cfg.get("login_settle_ms", 7000))
+        if _is_logged_in(page, cfg):
+            identity = _visible_account_identity(page, cfg)
+            return True, identity.get("name", "")
+        return False, ""
+    except Exception:
+        return False, ""
+    finally:
+        _close_browser_quietly(verify_browser)
 
 
 def _visible_account_identity(page, cfg: dict) -> dict:
@@ -1698,35 +1770,77 @@ def cmd_login_qr(a) -> int:
                 print(f"✅ {cfg['name']} 已登录（登录态在持久化目录）")
                 return 0
 
-            # 窗口登录模式（X：无扫码）：不截二维码，写 window_login 状态后纯轮询登录态
+            # 窗口登录模式（X：无扫码）：不截二维码，写 window_login 状态后轮询登录态；
+            # 同步观测新认证 Cookie（防窄屏/OAuth 中间页不命中主页面 DOM 或登录完手动关窗误判失败）
             if window_mode and cfg.get("login_mode") == "window":
                 login_state.write_status(
                     sf, "window_login",
                     f"请在运行 Easel 的电脑弹出的浏览器窗口里登录 {cfg['name']}，完成后窗口会自动关闭。该方式需要图形桌面。")
                 print(f"🪟 {cfg['name']} 请在弹出的浏览器窗口完成登录…", file=sys.stderr)
+                initial_cookies = _auth_cookie_snapshot(browser, cfg)
+                saw_fresh_cookies = False
+                next_cookie_probe = 0.0
+                window_closed = False
                 deadline = time.time() + timeout_s
                 while time.time() < deadline:
                     try:
-                        if not browser.pages:
-                            login_state.write_status(sf, "expired", "登录窗口已关闭，请重新发起登录")
-                            return 1
-                        if any(_is_logged_in(candidate, cfg) for candidate in browser.pages):
-                            browser.close()
+                        live_pages = [pg for pg in browser.pages if not pg.is_closed()]
+                        if not live_pages:
+                            window_closed = True
+                            break
+                        matched_page = next((candidate for candidate in live_pages if _is_logged_in(candidate, cfg)), None)
+                        if matched_page is not None:
+                            nick = _visible_account_identity(matched_page, cfg).get("name", "")
+                            _close_browser_quietly(browser)
                             browser = None
-                            login_state.write_status(sf, "success", "登录成功")
+                            login_state.write_status(sf, "success", nick or "登录成功")
                             print(f"✅ {cfg['name']} 登录成功，登录态已持久化")
                             try:
                                 qr_out.unlink()
                             except OSError:
                                 pass
                             return 0
+                        current_cookies = _auth_cookie_snapshot(browser, cfg)
+                        if current_cookies is not None and current_cookies != initial_cookies:
+                            saw_fresh_cookies = True
+                            now_m = time.monotonic()
+                            if now_m >= next_cookie_probe:
+                                next_cookie_probe = now_m + 5.0
+                                if _probe_logged_in(browser, cfg):
+                                    _close_browser_quietly(browser)
+                                    browser = None
+                                    login_state.write_status(sf, "success", "登录成功")
+                                    print(f"✅ {cfg['name']} 登录成功，登录态已持久化")
+                                    try:
+                                        qr_out.unlink()
+                                    except OSError:
+                                        pass
+                                    return 0
+                        # 再查一次 live_pages：若用户关窗后在上面 RPC 才触发 close 事件，立刻退出避免空转到超时
+                        if not any(not pg.is_closed() for pg in browser.pages):
+                            window_closed = True
+                            break
                     except Exception:
-                        # 用户手动关了窗口/页面崩溃 → 明确终态，别让前端无限转圈
-                        login_state.write_status(sf, "expired", "登录窗口已关闭，请重新发起登录")
-                        return 1
+                        window_closed = True
+                        break
                     # 用 time.sleep 而非 page.wait_for_timeout：用户关窗后 page 已死，
                     # 后者会抛 "Target closed" 逃逸成误导性的「登录异常」（真机踩过）
                     time.sleep(_LOGIN_POLL_MS / 1000)
+                if window_closed:
+                    _close_browser_quietly(browser)
+                    browser = None
+                    if saw_fresh_cookies:
+                        verified, nick = _verify_profile_logged_in(p, profile, cfg, a.platform)
+                        if verified:
+                            login_state.write_status(sf, "success", nick or "登录成功")
+                            print(f"✅ {cfg['name']} 登录成功，登录态已持久化")
+                            try:
+                                qr_out.unlink()
+                            except OSError:
+                                pass
+                            return 0
+                    login_state.write_status(sf, "expired", "登录窗口已关闭，请重新发起登录")
+                    return 1
                 login_state.write_status(sf, "expired", "登录窗口超时未完成登录，请重新发起登录")
                 return 1
 
@@ -1846,8 +1960,7 @@ def cmd_login_qr(a) -> int:
             return 1
         finally:
             try:
-                if browser is not None:
-                    browser.close()
+                _close_browser_quietly(browser)
             finally:
                 signal.signal(signal.SIGTERM, previous_handler)
 
@@ -1921,11 +2034,15 @@ def cmd_whoami(a) -> int:
                     result.update(loggedIn=True, **_account_identity(account))
                     print(json.dumps(result, ensure_ascii=False))
                     return 0
-                _navigate_login(page, cfg.get("whoami_url") or cfg.get("login_probe_url") or cfg["publish_url"])
+                _navigate_login(
+                    page,
+                    cfg.get("whoami_url") or cfg.get("login_probe_url") or cfg["publish_url"],
+                    timeout_ms=cfg.get("login_navigation_timeout_ms", 10000),
+                )
                 if cfg.get("profile") == "ChannelsProfile":
                     _settle_channels_account(page, browser)
                 else:
-                    _settle_login(page, cfg, max_ms=7000)
+                    _settle_login(page, cfg, max_ms=cfg.get("login_settle_ms", 7000))
                 account = _authenticated_account(browser, cfg) if cfg.get("profile") == "ChannelsProfile" else None
                 logged = account is not None or _is_logged_in(page, cfg)
                 # 外壳判已登录后，再探发布子系统鉴权：外壳 token 活着但发布 token 已死时翻成未登录
@@ -1938,14 +2055,21 @@ def cmd_whoami(a) -> int:
                 result["loggedIn"] = logged
                 if logged:
                     result.update(_account_identity(account) if account else _visible_account_identity(page, cfg))
-                elif cfg.get("profile") == "ChannelsProfile":
+                elif cfg.get("profile") == "ChannelsProfile" or (cfg.get("needs_proxy") and cfg.get("login_strict")):
                     login_url = any(marker in (page.url or "").lower() for marker in _LOGIN_MARKERS)
-                    login_visible = any(element.is_visible() for selector in cfg["logged_out_selector"].split(",")
-                                        for element in page.query_selector_all(selector.strip()))
+                    out_sel = cfg.get("logged_out_selector") or ""
+                    login_visible = any(
+                        element.is_visible()
+                        for selector in out_sel.split(",") if selector.strip()
+                        for element in page.query_selector_all(selector.strip())
+                    )
                     if not login_url and not login_visible:
-                        result["error"] = "视频号账号页面或身份接口尚未就绪，请稍后重试校验"
+                        if cfg.get("profile") == "ChannelsProfile":
+                            result["error"] = "视频号账号页面或身份接口尚未就绪，请稍后重试校验"
+                        else:
+                            result["error"] = f"{cfg['name']}页面尚未加载完成，请检查网络代理后稍后重试校验"
             finally:
-                browser.close()
+                _close_browser_quietly(browser)
     except Exception as e:  # noqa: BLE001 — whoami 永远输出 JSON
         result["error"] = str(e)
     print(json.dumps(result, ensure_ascii=False))
