@@ -266,6 +266,96 @@ export function savePersonaFile(name: string, filename: string, content: string)
 export function deletePersona(name: string): Promise<{ ok: boolean; deleted: string }> {
   return request(`/api/persona/${encodeURIComponent(name)}`, { method: 'DELETE' });
 }
+/** 重命名画像。画像名即 profiles/ 下的目录名，改名只动目录，不改六维文件内容。 */
+export function renamePersona(name: string, newName: string): Promise<{
+  ok: boolean; name: string; renamed: boolean; previous?: string;
+}> {
+  return request(`/api/persona/${encodeURIComponent(name)}/rename`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ new_name: newName }),
+  });
+}
+
+// ---- 模板库 ----
+export interface TemplateItem {
+  name: string;
+  category: string;
+  description: string;
+  profile: string;
+  created: string;
+  usage_count: number;
+  variables: string[];
+  path: string;
+}
+
+export interface TemplateCategory {
+  category: string;
+  count: number;
+}
+
+export interface TemplateListResponse {
+  root: string;
+  count: number;
+  templates: TemplateItem[];
+  categories: TemplateCategory[];
+  root_ok: boolean;
+}
+
+export interface TemplateDetail extends TemplateItem {
+  body: string;
+}
+
+export interface TemplateUseResponse {
+  name: string;
+  header: string;
+  text: string;
+  warnings: string[];
+}
+
+export function fetchTemplates(params?: { category?: string; profile?: string }): Promise<TemplateListResponse> {
+  const q = new URLSearchParams();
+  if (params?.category) q.set('category', params.category);
+  if (params?.profile) q.set('profile', params.profile);
+  const qs = q.toString();
+  return request(`/api/templates${qs ? `?${qs}` : ''}`);
+}
+
+export function fetchTemplate(name: string): Promise<TemplateDetail> {
+  return request(`/api/templates/${encodeURIComponent(name)}`);
+}
+
+export function useTemplate(name: string, variables: Record<string, string>): Promise<TemplateUseResponse> {
+  return request(`/api/templates/${encodeURIComponent(name)}/use`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ variables }),
+  });
+}
+
+export function saveTemplate(payload: {
+  name: string; category: string; description?: string; profile?: string; text: string; force?: boolean;
+}): Promise<{ ok: boolean; output: string }> {
+  return request('/api/templates', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function editTemplate(name: string, payload: {
+  category?: string; description?: string; profile?: string; text?: string;
+}): Promise<{ ok: boolean; output: string }> {
+  return request(`/api/templates/${encodeURIComponent(name)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteTemplate(name: string): Promise<{ ok: boolean; output: string }> {
+  return request(`/api/templates/${encodeURIComponent(name)}`, { method: 'DELETE' });
+}
 
 // ---- 热点雷达 ----
 import { parseTrends, parseTrendSources, parseTrendManagement } from './trendValidation';
