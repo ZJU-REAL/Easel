@@ -97,3 +97,22 @@ skills/builtin/video-production/vendor/**/*large-v3*
 
 # 故障评估报告运行产物（issue #108，CI 与本地 pytest --junitxml 输出）
 reports/
+
+# 本地临时产物与维护备份（2026-12-12 清理时补充）
+/*.bak.*
+/fix_*.py
+/do_fix.py
+/exact_fix.py
+/generate_calendar.py
+/persona_check.py
+/quality_gate*.py
+/.playwright/
+/.env.bak.*
+/--images-dir
+
+# 模板库运行时数据（含客户报价与交付内容，不入库；模板结构由 SKILL.md 与脚本承载）
+/templates/
+
+# 场景库索引与写锁属运行时产物，场景资产本身照常入库
+/scenes/INDEX.json
+/scenes/.lock
