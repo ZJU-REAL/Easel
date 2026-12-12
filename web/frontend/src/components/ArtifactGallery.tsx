@@ -4,6 +4,17 @@ import { fetchArtifactArchive, mediaUrl } from '../lib/api';
 import type { Artifact } from '../lib/artifacts';
 import { IconChevron, IconOutputs } from './icons';
 
+/** crypto.randomUUID 只在安全上下文（HTTPS、localhost）暴露；经局域网 IP、反代域名
+ *  等 HTTP 源访问时这个方法不存在，直接调用会在渲染期抛错并炸掉整个会话页。
+ *  token 只用于 iframe postMessage 的回执比对，退化为普通随机串即可。 */
+function messageToken(): string {
+  if (typeof crypto?.randomUUID === 'function') return crypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  if (typeof crypto?.getRandomValues === 'function') crypto.getRandomValues(bytes);
+  else for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
 function HtmlArtifact({ artifact }: { artifact: Artifact }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -11,7 +22,7 @@ function HtmlArtifact({ artifact }: { artifact: Artifact }) {
   const [error, setError] = useState(false);
   const [bounds, setBounds] = useState({ width: 800, height: 600 });
   const [available, setAvailable] = useState({ width: 640, height: 480 });
-  const token = useRef(crypto.randomUUID());
+  const token = useRef(messageToken());
   useEffect(() => {
     const controller = new AbortController();
     void fetch(artifact.url, { signal: controller.signal }).then(async response => {

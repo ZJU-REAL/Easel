@@ -4,8 +4,15 @@ export interface Artifact {
   kind: 'image' | 'html' | 'video' | 'audio' | 'pdf';
 }
 
+// 通配符也必须拒绝：* ? [ ] < > | 只在 shell 里展开，HTTP 请求会原样传输，
+// 指向的是一组文件而非某一个文件，落到 /api/media 必然是 404（"文件不存在"）。
+// 这类伪链接（如 领导力之道/*/wechat_post/x.html）应在解析阶段就判为无效，
+// 退化成普通文本，不要进产物画廊。
+const UNSAFE_CHARACTERS = '<>*?[]|';
+
 function hasUnsafeCharacters(value: string): boolean {
-  return Array.from(value).some(character => character === '\\' || character.charCodeAt(0) < 32);
+  return Array.from(value).some(character => character.charCodeAt(0) < 32
+    || character === '\\' || UNSAFE_CHARACTERS.includes(character));
 }
 
 export function artifactFromUrl(url: string): Artifact | null {

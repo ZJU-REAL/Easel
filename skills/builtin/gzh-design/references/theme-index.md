@@ -14,6 +14,9 @@
 | 留白禅意风 | `#4A5D52` 墨绿 | 禅意冥想、极简生活、深度随笔、艺术留白（呼吸感最强） | `references/theme-zen-whitespace.md` | `border-bottom:1.5px solid #B5C8BC;font-weight:500;` |
 | 摸鱼票据风 | `#059669` emerald | 测评、工具对比、创意评测（票据/门票视觉隐喻，星级评分+编号+硬阴影卡片） | `references/theme-moyu-ticket.md` | `border-bottom:2px solid #A7F3D0;font-weight:600;` |
 | 橄榄手记 | `#1e1f23` 墨黑（配橙 `#ed7b2f`） | 内刊手记、深度评测、案例复盘、系统性说明文档（编辑部内刊质感，分节形式多样，信息密度偏高） | `references/theme-olive-journal.md` | `border-bottom:2px solid #ed7b2f;font-weight:600;` |
+| 靛蓝学术风 | `#1e40af` 靛蓝（配琥珀 `#b45309`） | 典籍解读、版本考据、知识科普、方法论拆解、行业研究长文（学术克制，编号章节+批注框，脚注感强） | `references/theme-indigo-academic.md` | `border-bottom:2px solid #bfdbfe;font-weight:600;` |
+| 冷调科技风 | `#0891b2` 青（配紫 `#7c3aed`） | 产品评测、工具盘点、技术解读、效率方法、数码与 AI 应用（参数感利落，结论卡+规格表+评分条） | `references/theme-tech-cyan.md` | `border-bottom:2px solid #a5f3fc;font-weight:600;` |
+| 暖调生活风 | `#c2410c` 赤陶橙（配青 `#0f766e`） | 个人成长复盘、生活记录、情感随笔、读书笔记、日常复盘（温度真诚，时间线+以前与现在对照卡） | `references/theme-warm-life.md` | `border-bottom:2px solid #fed7aa;font-weight:600;` |
 
 ## 选择建议
 

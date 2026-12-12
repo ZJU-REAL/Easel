@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { ApiError, fetchPersonaFiles, savePersonaFile, deletePersona, fetchAccountAnalytics } from '../lib/api';
+import { ApiError, fetchPersonaFiles, savePersonaFile, deletePersona, renamePersona, fetchAccountAnalytics } from '../lib/api';
 import type { PersonaItem, PersonaFile, AccountAnalytics } from '../lib/api';
 import { renderMarkdown } from '../lib/sanitize';
 import { IconProfile, IconPlus } from './icons';
@@ -55,6 +55,8 @@ interface ProfilePageProps {
   onUsePersona: (name: string) => void;
   onNewProfile: () => void;
   onDeleted: (name: string) => void;
+  /** 改名成功后通知上层，用于同步「当前使用中」的引用。 */
+  onRenamed?: (oldName: string, newName: string) => void;
   loadPersonas: () => Promise<PersonaItem[] | null>;
 }
 
@@ -74,6 +76,12 @@ export default function ProfilePage(props: ProfilePageProps) {
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
   const [notice, setNotice] = useState('');
+  // 行内重命名：画像在前端显示的名字就是 profiles/ 下的目录名，
+  // 因此改名是一次目录重命名，不会动六维 md 的内容。
+  const [renameTarget, setRenameTarget] = useState('');
+  const [renameValue, setRenameValue] = useState('');
+  const [renameBusy, setRenameBusy] = useState(false);
+  const [renameError, setRenameError] = useState('');
   const { onDeleted, loadPersonas } = props;
   const handleDeleted = useCallback((name: string, alreadyMissing = false) => {
     setPersonas((list) => list.filter((p) => p.name !== name));
@@ -102,6 +110,46 @@ export default function ProfilePage(props: ProfilePageProps) {
     }).finally(() => { if (!ignore) setLoading(false); });
     return () => { ignore = true; };
   }, [revision, loadPersonas, props.persona]);
+
+  const beginRename = (name: string) => {
+    setNotice('');
+    setRenameTarget(name);
+    setRenameValue(name);
+    setRenameError('');
+  };
+
+  const cancelRename = () => {
+    setRenameTarget('');
+    setRenameValue('');
+    setRenameError('');
+  };
+
+  const submitRename = async (name: string) => {
+    if (renameBusy) return;
+    const next = renameValue.trim();
+    // 名称为空或未改动时直接退出编辑，不发起无意义的请求。
+    if (!next || next === name) {
+      if (!next) setRenameValue(name);
+      cancelRename();
+      return;
+    }
+    setRenameBusy(true);
+    setRenameError('');
+    try {
+      const result = await renamePersona(name, next);
+      const finalName = result.name;
+      setViewedPersona((cur) => (cur === name ? finalName : cur));
+      props.onRenamed?.(name, finalName);
+      cancelRename();
+      setNotice(`已重命名为「${finalName}」`);
+      setRevision((n) => n + 1);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : '重命名失败，请重试';
+      setRenameError(message);
+    } finally {
+      setRenameBusy(false);
+    }
+  };
 
   if (!loading && !error && viewedPersona && personas.some((p) => p.name === viewedPersona)) {
     return <ProfileDetail key={viewedPersona} {...props} persona={viewedPersona}
@@ -140,7 +188,52 @@ export default function ProfilePage(props: ProfilePageProps) {
                 <div className="profile-avatar"><IconProfile size={22} /></div>
                 {p.name === props.persona && <span className="badge badge-accent">当前使用</span>}
               </div>
-              <h2>{p.name}</h2>
+              {renameTarget === p.name ? (
+                <div className="profile-rename">
+                  <input
+                    className="field"
+                    value={renameValue}
+                    autoFocus
+                    disabled={renameBusy}
+                    maxLength={40}
+                    aria-label="画像名称"
+                    onChange={(e) => setRenameValue(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') { e.preventDefault(); void submitRename(p.name); }
+                      if (e.key === 'Escape') { e.preventDefault(); cancelRename(); }
+                    }}
+                    onBlur={() => { if (!renameBusy) void submitRename(p.name); }}
+                  />
+                  <div className="profile-rename-actions">
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      disabled={renameBusy}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => void submitRename(p.name)}
+                    >{renameBusy ? '保存中…' : '保存'}</button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={renameBusy}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={cancelRename}
+                    >取消</button>
+                  </div>
+                  {renameError && <p className="profile-rename-error" role="alert">{renameError}</p>}
+                </div>
+              ) : (
+                <h2 className="profile-summary-title">
+                  <span>{p.name}</span>
+                  <button
+                    type="button"
+                    className="profile-rename-trigger"
+                    title="重命名画像"
+                    aria-label={`重命名画像 ${p.name}`}
+                    onClick={() => beginRename(p.name)}
+                  >✎</button>
+                </h2>
+              )}
               <p className="profile-summary-description">{p.description || '还没有定位简介，打开画像完善你的创作方向。'}</p>
               <div className="profile-summary-actions">
                 <button className="btn" onClick={() => setViewedPersona(p.name)}>查看 / 编辑</button>

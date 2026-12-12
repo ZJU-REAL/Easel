@@ -204,6 +204,12 @@ export const CAPABILITY_MENU: { meta?: unknown; tabs: CapabilityTab[] } = {
        "label": "文稿转 PDF / 长图",
        "desc": "把 Markdown 文稿排版并转换为 HTML、可打印 PDF 或长图 PNG。当用户说“Markdown/MD 转 HTML/PDF/图片、文章导出长图、MD 排版/渲染”时使用。仅处理 Markdown；DOCX/",
        "status": "ready"
+      },
+      {
+       "skill": "scene-library",
+       "label": "场景库",
+       "desc": "短内容爆款形态库：影视解说、短视频口播、带货脚本、小红书图文、情绪共鸣等场景，每个场景自带结构骨架、多条钩子路线与语气规范，支持开头钩子/情绪强度/节奏/收尾方式/口语化五个旋钮调节。当用户说 用场景写、场景库、影视解说、口播稿、带货脚本、爆款结构、换个写法、调一下语气节奏 时使用。与 post-formatter 的论证框架、template-library 的成稿模板互补",
+       "status": "ready"
       }
      ]
     },

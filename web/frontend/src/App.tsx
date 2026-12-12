@@ -3,6 +3,7 @@ import Sidebar from './components/Sidebar';
 import type { Page } from './components/Sidebar';
 import ChatPage from './components/ChatPage';
 import SkillPage from './components/SkillPage';
+import TemplateLibraryPage from './components/TemplateLibraryPage';
 import OutputsPage from './components/OutputsPage';
 import AccountsPage from './components/AccountsPage';
 import ProfilePage from './components/ProfilePage';
@@ -727,6 +728,23 @@ export default function App() {
     }).catch(() => {});
   }, [refreshPersonas]);
 
+  // 画像改名完成：画像名即目录名，改名后所有引用旧名的地方都要跟着换，
+  // 否则「当前使用」会失效，历史会话也会指向一个已不存在的画像。
+  const handleProfileRenamed = useCallback((oldName: string, newName: string) => {
+    setSelectedPersona((cur) => (cur === oldName ? newName : cur));
+    setSessions((prev) => {
+      let changed = false;
+      const updated = prev.map((s) => {
+        if (s.persona !== oldName) return s;
+        changed = true;
+        return { ...s, persona: newName };
+      });
+      if (changed) saveSessions(updated);
+      return changed ? updated : prev;
+    });
+    void refreshPersonas().catch(() => {});
+  }, [refreshPersonas]);
+
   // 画像删除完成：刷新列表 + 若删的是当前选中的则清空选择
   const handleProfileDeleted = useCallback((name: string) => {
     setPersonas((list) => list.filter((p) => p.name !== name));
@@ -793,12 +811,14 @@ export default function App() {
         return <BreakdownPage persona={selectedPersona} />;
       case 'skills':
         return <SkillPage persona={selectedPersona} />;
+      case 'templates':
+        return <TemplateLibraryPage />;
       case 'outputs':
         return <OutputsPage jumpPath={outputsJump} onJumpHandled={clearOutputsJump} />;
       case 'accounts':
         return <AccountsPage />;
       case 'profile':
-        return <ProfilePage persona={selectedPersona} onUsePersona={handlePersonaChange} onNewProfile={() => setShowWizard(true)} onDeleted={handleProfileDeleted} loadPersonas={refreshPersonas} />;
+        return <ProfilePage persona={selectedPersona} onUsePersona={handlePersonaChange} onNewProfile={() => setShowWizard(true)} onDeleted={handleProfileDeleted} onRenamed={handleProfileRenamed} loadPersonas={refreshPersonas} />;
       default:
         return null;
     }

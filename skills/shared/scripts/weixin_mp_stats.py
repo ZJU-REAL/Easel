@@ -787,13 +787,16 @@ def cmd_publish(a):
                 return m.group(0).replace(src, url) if url else m.group(0)
             html = re.sub(r'<img[^>]*\bsrc=["\']([^"\']+)["\']', _repl, html)
 
-            # 2) operate_appmsg 建草稿
-            op_url = (f"https://mp.weixin.qq.com/cgi-bin/operate_appmsg?t=ajax-response&sub=create&type=10"
+            # 2) operate_appmsg 建草稿；带 --media-id 时原地更新既有草稿（sub=update）
+            target_media_id = (getattr(a, "media_id", None) or "").strip()
+            op_sub = "update" if target_media_id else "create"
+            op_url = (f"https://mp.weixin.qq.com/cgi-bin/operate_appmsg?t=ajax-response&sub={op_sub}&type=10"
                       f"&token={token}&lang=zh_CN&f=json&ajax=1")
             form = {
                 "token": token, "lang": "zh_CN", "f": "json", "ajax": "1",
-                "random": str(_t.time())[-6:], "AppMsgId": "", "count": "1",
-                "data_seq": "0", "operate_from": "Chrome", "isnew": "1", "articlenum": "1",
+                "random": str(_t.time())[-6:], "AppMsgId": target_media_id, "count": "1",
+                "data_seq": "0", "operate_from": "Chrome",
+                "isnew": "0" if target_media_id else "1", "articlenum": "1",
                 "title0": title, "author0": author, "digest0": digest,
                 "content0": html, "sourceurl0": a.source_url or "",
                 "show_cover_pic0": "0", "thumb_media_id0": thumb_media_id,
@@ -816,6 +819,8 @@ def cmd_publish(a):
             ret = res.get("ret", res.get("base_resp", {}).get("ret", -1))
             if str(ret) == "0":
                 media_id = str(res.get("appMsgId") or res.get("appmsgid") or res.get("app_id") or "").strip()
+                if not media_id:
+                    media_id = target_media_id
                 if not media_id:
                     out["error"] = "建草稿成功但未返回草稿 ID"
                     print(json.dumps(out, ensure_ascii=False)); return 1
@@ -921,6 +926,7 @@ def main():
     pp.add_argument("--digest", default="")
     pp.add_argument("--author", default="")
     pp.add_argument("--source-url", default="")
+    pp.add_argument("--media-id", default="", help="传入既有草稿 AppMsgId 则原地更新（sub=update），否则新建")
     pp.set_defaults(func=cmd_publish)
 
     a = ap.parse_args()

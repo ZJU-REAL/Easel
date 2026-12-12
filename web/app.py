@@ -117,15 +117,37 @@ def _poll_gateway_questions(sk: str, proc, emit, stop: threading.Event) -> None:
     pending: set[str] = set()
     final_check = False
     try:
-        try:
-            client = GatewayClient()
-            client.connect()
-        except Exception:
-            _QBRIDGE_DISABLED = True
-            _qbridge_warn_once(
-                "connect", "[question-bridge] connect gateway failed，已停用桥接（本进程），"
-                "ask_user 改用文字问答。")
-            return
+        # 连接失败不再永久熔断：gateway 可能正在重启、尚未就绪，或短暂繁忙。
+        # 旧实现一次连不上就 _QBRIDGE_DISABLED=True，之后本进程内所有会话都
+        # 放弃卡片交互，只能靠重启 easel-web 恢复——这正是日志里同一行错误
+        # 反复出现、且 gateway 重启后桥接再也接不回来的原因。
+        # 现在按 1/2/4/8/15/30s 退避重试，只对确定性错误（身份缺失）熔断。
+        _retry_delays = (1, 2, 4, 8, 15, 30)
+        attempt = 0
+        while True:
+            try:
+                client = GatewayClient()
+                client.connect()
+                break
+            except Exception as error:
+                client = None
+                attempt += 1
+                if "no device identity found" in str(error):
+                    _QBRIDGE_DISABLED = True
+                    _qbridge_warn_once(
+                        "connect-identity",
+                        "[question-bridge] 缺少设备身份，已停用桥接（本进程），"
+                        "ask_user 改用文字问答。")
+                    return
+                if proc.poll() is not None or stop.is_set():
+                    return
+                delay = _retry_delays[min(attempt - 1, len(_retry_delays) - 1)]
+                _qbridge_warn_once(
+                    f"connect-retry-{attempt}",
+                    f"[question-bridge] connect gateway failed（第 {attempt} 次），"
+                    f"{delay}s 后重试，ask_user 暂用文字问答。原因：{error}")
+                if stop.wait(delay):
+                    return
         while True:
             try:
                 items = client.list_questions(session_key=f"agent:main:{sk}", status="pending")
@@ -1536,6 +1558,44 @@ async def api_persona_delete(name: str):
     import shutil
     shutil.rmtree(pd)
     return {"ok": True, "deleted": name}
+
+
+class PersonaRenameRequest(BaseModel):
+    new_name: str
+
+
+@app.post("/api/persona/{name}/rename")
+async def api_persona_rename(name: str, req: PersonaRenameRequest):
+    """重命名画像。
+
+    画像在前端展示的「名称」就是 profiles/ 下的目录名，没有独立的显示名字段。
+    因此改名本质是目录重命名：六维 .md 内容、目录内其它文件全部原样保留，
+    不做任何内容重建，也不会触发重新生成。
+
+    边界处理：
+      - 新名走与旧名同一套 valid_persona_name 校验（拒绝 . / _ 开头、拒绝路径分隔符、
+        拒绝控制字符），避免改名绕过原有约束；
+      - 目标已存在时返回 409 而不是覆盖，防止误删另一个画像；
+      - 新旧名相同时视为成功但不执行操作，重复提交保持幂等。
+    """
+    if not _valid_persona_name(name):
+        raise HTTPException(400, "画像名非法")
+    new_name = (req.new_name or "").strip()
+    if not _valid_persona_name(new_name):
+        raise HTTPException(
+            400, "新画像名非法：不能为空，不能以 . 或 _ 开头，不能包含 / \\ : 等字符")
+    src = (PROFILES_DIR / name).resolve()
+    if PROFILES_DIR.resolve() not in src.parents or not src.is_dir():
+        raise HTTPException(404, "画像不存在")
+    if new_name == name:
+        return {"ok": True, "name": new_name, "renamed": False}
+    dst = (PROFILES_DIR / new_name).resolve()
+    if PROFILES_DIR.resolve() not in dst.parents:
+        raise HTTPException(403, "非法路径")
+    if dst.exists():
+        raise HTTPException(409, f"已存在同名画像「{new_name}」")
+    src.rename(dst)
+    return {"ok": True, "name": new_name, "renamed": True, "previous": name}
 
 
 @app.get("/api/skills")
@@ -6307,6 +6367,157 @@ async def api_ideas_delete(iid: str):
         raise HTTPException(404, "选题不存在")
     _write_ideas(new)
     return {"ok": True, "deleted": iid}
+
+
+# ==== 模板库 · 运营接口 ======================================================
+# 模板的读写全部交给 skills/builtin/template-library/scripts/templates.py，
+# 后端只做参数校验与结果整形，不复制一份文件操作逻辑，避免双轨。
+
+TEMPLATES_DIR = PROJECT_ROOT / 'templates'
+TEMPLATE_SCRIPT = SKILLS_DIR / 'builtin' / 'template-library' / 'scripts' / 'templates.py'
+TEMPLATE_WARN_PREFIX = '[warn] 未填变量（保留占位符）:'
+
+
+class TemplateSaveRequest(BaseModel):
+    name: str
+    category: str = 'general'
+    description: str = ''
+    profile: str = 'shared'
+    text: str
+    force: bool = False
+
+
+class TemplateEditRequest(BaseModel):
+    category: str | None = None
+    description: str | None = None
+    profile: str | None = None
+    text: str | None = None
+
+
+class TemplateUseRequest(BaseModel):
+    variables: dict[str, str] = Field(default_factory=dict)
+
+
+def _run_template_cli(args: list[str], timeout: int = 30) -> subprocess.CompletedProcess:
+    '''调用模板库脚本。显式传 --root，避免依赖工作目录导致索引分裂。'''
+    if not TEMPLATE_SCRIPT.is_file():
+        raise HTTPException(500, '模板库脚本缺失')
+    cmd = [sys.executable, str(TEMPLATE_SCRIPT), '--root', str(TEMPLATES_DIR), *args]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True,
+                              cwd=str(PROJECT_ROOT), timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise HTTPException(504, '模板操作超时')
+    if proc.returncode != 0:
+        lines = (proc.stderr or proc.stdout or '').strip().splitlines()
+        detail = lines[-1] if lines else '模板操作失败'
+        for prefix in ('[error] ', 'templates.py: error: '):
+            if detail.startswith(prefix):
+                detail = detail[len(prefix):]
+        # 模板不存在/文件丢失属于 404，其余（非法名、重名、缺字段）是 400
+        status = 404 if ('模板不存在' in detail or '模板文件丢失' in detail) else 400
+        raise HTTPException(status, detail)
+    return proc
+
+
+def _template_cli_json(args: list[str]) -> dict:
+    proc = _run_template_cli(args)
+    try:
+        return json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        raise HTTPException(500, '模板库返回了非法 JSON')
+
+
+def _template_warnings(stderr: str) -> list[str]:
+    for line in (stderr or '').splitlines():
+        if line.startswith(TEMPLATE_WARN_PREFIX):
+            tail = line[len(TEMPLATE_WARN_PREFIX):].strip()
+            return [x.strip() for x in tail.split(',') if x.strip()]
+    return []
+
+
+@app.get('/api/templates')
+async def api_templates_list(category: str = '', profile: str = ''):
+    '''模板清单 + 分类统计。category/profile 为空表示不筛选。'''
+    args = ['list', '--json']
+    if category:
+        args += ['--category', category]
+    if profile:
+        args += ['--profile', profile]
+    data = _template_cli_json(args)
+    cats = _template_cli_json(['categories', '--json'])
+    data['categories'] = cats.get('categories', [])
+    data['root_ok'] = TEMPLATES_DIR.is_dir()
+    return data
+
+
+@app.get('/api/templates/categories')
+async def api_templates_categories():
+    return _template_cli_json(['categories', '--json'])
+
+
+@app.get('/api/templates/{name}')
+async def api_template_get(name: str):
+    return _template_cli_json(['get', name, '--json'])
+
+
+@app.post('/api/templates/{name}/use')
+async def api_template_use(name: str, req: TemplateUseRequest):
+    '''套用模板：变量由前端填，未填的保留占位符并在 warnings 里回报。'''
+    args = ['use', name]
+    if req.variables:
+        args += ['--vars', json.dumps(req.variables, ensure_ascii=False)]
+    proc = _run_template_cli(args)
+    out = proc.stdout
+    header, sep, body = out.partition(chr(10) + '---' + chr(10))
+    if not sep:
+        header, body = '', out
+    return {
+        'name': name,
+        'header': header.strip(),
+        'text': body.rstrip(),
+        'warnings': _template_warnings(proc.stderr),
+    }
+
+
+@app.post('/api/templates')
+async def api_template_save(req: TemplateSaveRequest):
+    text = (req.text or '').strip()
+    if not text:
+        raise HTTPException(400, '模板正文不能为空')
+    args = ['save', req.name, '--category', req.category or 'general',
+            '--profile', req.profile or 'shared', '--text', text]
+    if req.description:
+        args += ['--description', req.description]
+    if req.force:
+        args.append('--force')
+    proc = _run_template_cli(args)
+    return {'ok': True, 'output': proc.stdout.strip()}
+
+
+@app.patch('/api/templates/{name}')
+async def api_template_edit(name: str, req: TemplateEditRequest):
+    args = ['edit', name]
+    if req.category:
+        args += ['--category', req.category]
+    if req.description is not None:
+        args += ['--description', req.description]
+    if req.profile is not None:
+        args += ['--profile', req.profile]
+    if req.text is not None:
+        if not req.text.strip():
+            raise HTTPException(400, '模板正文不能为空')
+        args += ['--text', req.text]
+    if len(args) == 2:
+        raise HTTPException(400, '没有需要修改的字段')
+    proc = _run_template_cli(args)
+    return {'ok': True, 'output': proc.stdout.strip()}
+
+
+@app.delete('/api/templates/{name}')
+async def api_template_delete(name: str):
+    proc = _run_template_cli(['delete', name, '--apply'])
+    return {'ok': True, 'output': proc.stdout.strip()}
 
 
 if __name__ == "__main__":

@@ -106,6 +106,7 @@ export const SKILL_DISPLAY_NAMES: Record<string, string> = {
   'style-transfer': '文案风格迁移',
   'subtitle-translate': '字幕翻译',
   'template-library': '模板库',
+  'scene-library': '场景库',
   'text-condenser': '摘要 / 金句提取',
   'text-polisher': '润色 / 去AI味',
   'tts-voiceover': '配音（带字幕）',
