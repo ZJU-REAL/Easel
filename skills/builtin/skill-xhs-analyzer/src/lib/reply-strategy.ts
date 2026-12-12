@@ -6,7 +6,7 @@
  */
 
 import { QUESTION_PATTERN } from "./analyze.js";
-import { XhsClient, NeedVerifyError } from "./client.js";
+import { XhsClient, XhsApiError, NeedVerifyError, isIpBlockCode } from "./client.js";
 
 // ─── Interfaces ─────────────────────────────────────────────────────────────
 
@@ -134,14 +134,17 @@ export async function executeReplies(
       await client.replyComment(noteId, candidate.commentId, replyText);
       results.push({ commentId: candidate.commentId, author: candidate.author, success: true });
     } catch (err) {
-      if (err instanceof NeedVerifyError) {
+      const blocked = err instanceof XhsApiError && isIpBlockCode(err.code);
+      if (blocked || err instanceof NeedVerifyError) {
         results.push({
           commentId: candidate.commentId,
           author: candidate.author,
           success: false,
-          error: "Captcha triggered — stopping batch",
+          error: blocked
+            ? "IP blocked by XHS (300012) — stopping batch"
+            : "Captcha triggered — stopping batch",
         });
-        break; // Stop immediately on captcha
+        break;
       }
       results.push({
         commentId: candidate.commentId,
