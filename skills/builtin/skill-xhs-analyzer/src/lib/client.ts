@@ -21,6 +21,10 @@ export class XhsApiError extends Error {
   }
 }
 
+export function isIpBlockCode(code: unknown): boolean {
+  return code === 300012 || code === "300012";
+}
+
 export class NeedVerifyError extends XhsApiError {
   constructor(
     public verifyType: string,
@@ -183,7 +187,7 @@ export class XhsClient {
     }
 
     const code = data.code as string | number | undefined;
-    if (code === 300012) {
+    if (isIpBlockCode(code)) {
       throw new XhsApiError("IP blocked by XHS", code, data);
     }
     if (code === 300015) {
