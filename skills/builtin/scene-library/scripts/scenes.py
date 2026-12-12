@@ -257,6 +257,48 @@ def entry_from_meta(meta, rel_path):
     }
 
 
+def rebuild_index(root):
+    """按磁盘上的场景文件重建索引。
+
+    INDEX.json 被 .gitignore 排除（它含 updated 时间戳等运行时信息），
+    因此仓库克隆后首次调用必须能自愈：否则场景文件在、索引不在，
+    list 会显示空库，看起来像功能坏了。
+    """
+    scenes = []
+    if os.path.isdir(root):
+        for cat in sorted(os.listdir(root)):
+            cdir = os.path.join(root, cat)
+            if not os.path.isdir(cdir) or cat.startswith('.'):
+                continue
+            for fn in sorted(os.listdir(cdir)):
+                if not fn.endswith('.md'):
+                    continue
+                fp = os.path.join(cdir, fn)
+                try:
+                    with open(fp, encoding='utf-8') as f:
+                        meta, _ = parse_frontmatter(f.read())
+                except OSError as e:
+                    eprint('[warn] 读取场景失败 {0}: {1}'.format(fp, e))
+                    continue
+                meta.setdefault('id', fn[:-3])
+                meta.setdefault('name', meta['id'])
+                meta.setdefault('category', cat)
+                rel = os.path.relpath(fp, root).replace(os.sep, '/')
+                scenes.append(entry_from_meta(meta, rel))
+    idx = {'version': 1, 'scenes': scenes}
+    save_index(root, idx)
+    return idx
+
+
+# ---- reindex ----------------------------------------------------------------
+def cmd_reindex(args):
+    root = args.root
+    idx = rebuild_index(root)
+    print('已按磁盘场景文件重建索引：{0} 个场景'.format(len(idx['scenes'])))
+    print('根目录: {0}'.format(root))
+    return 0
+
+
 # ---- list -------------------------------------------------------------------
 def cmd_list(args):
     root = args.root
@@ -530,6 +572,8 @@ def build_parser():
     src.add_argument('--text', help='源文本')
     sp.add_argument('--force', action='store_true', help='同 id 则覆盖')
 
+    sp = sub.add_parser('reindex', help='按磁盘场景文件重建索引')
+
     sp = sub.add_parser('remove', help='删除场景（默认 dry-run）')
     sp.add_argument('id', type=slug_arg)
     sp.add_argument('--apply', action='store_true', help='真正删除')
@@ -545,7 +589,12 @@ def main(argv=None):
     dispatch = {
         'list': cmd_list, 'categories': cmd_categories, 'get': cmd_get,
         'apply': cmd_apply, 'add': cmd_add, 'remove': cmd_remove,
+        'reindex': cmd_reindex,
     }
+    # 索引缺失时先从磁盘重建，避免克隆环境出现「有场景文件但库是空的」
+    if args.cmd != 'reindex' and not os.path.exists(index_path(args.root)):
+        eprint('[info] 未找到 INDEX.json，按磁盘场景文件重建')
+        rebuild_index(args.root)
     fn = dispatch[args.cmd]
     if args.cmd in WRITE_CMDS:
         with index_lock(args.root):

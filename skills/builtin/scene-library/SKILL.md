@@ -41,6 +41,8 @@ scenes/
 
 根目录解析：`--root` → 环境变量 `EASEL_SCENES_DIR` → `<项目根>/scenes`。
 
+`INDEX.json` 与 `.lock` 属运行时产物，已由 `.gitignore` 排除。索引缺失时脚本会**自动按磁盘场景文件重建**并打印 `[info]`，因此克隆仓库后直接 `list` 就能看到全部场景，不需要手工初始化。也可显式执行 `reindex` 强制重建。
+
 ## 场景资产的字段
 
 frontmatter 描述「这个场景是什么」，正文描述「该按什么结构写」：
@@ -95,6 +97,7 @@ frontmatter 描述「这个场景是什么」，正文描述「该按什么结�
 | "调一下节奏/语气/收尾" | `apply --knob` |
 | "新增一个场景" / "把这套结构存成场景" | `add` |
 | "删掉这个场景" | `remove` |
+| "索引不对" / "场景列表是空的" | `reindex` |
 
 ### 2. 场景选择策略
 
@@ -127,6 +130,9 @@ python3 $S apply short-video-oral --topic "XX" --json
 python3 $S add --file /path/to/scene.md
 python3 $S remove some-scene             # dry-run
 python3 $S remove some-scene --apply     # 真正删除
+
+# 索引异常时按磁盘文件重建
+python3 $S reindex
 ```
 
 ### 4. 拿到指令后怎么写
