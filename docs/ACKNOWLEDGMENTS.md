@@ -107,8 +107,7 @@ Easel 的 SKILL 集合在自研基础上，参考、改编或借鉴了大量优�
 
 | 项目 | 用于 SKILL | 借鉴点 |
 |------|-----------|--------|
-| [isee15/Lunar-Solar-Calendar-Converter](https://github.com/isee15/Lunar-Solar-Calendar-Converter) | event-calendar | 农历↔公历换算算法 |
-| [jjonline/calendar.js](https://github.com/jjonline/calendar.js) | event-calendar | lunarInfo 年表算法 |
+| [JinyangWang27/lunar-lite-rs](https://github.com/JinyangWang27/lunar-lite-rs) | event-calendar | 农历↔公历换算（依赖库 `lunar-lite`，MIT） |
 | [yiyangcpa/Cross-Platform-Comparison](https://github.com/yiyangcpa/Cross-Platform-Comparison) | cross-platform-diff | 跨平台对比框架（Springer 2021） |
 
 ## 方法论 / 商业产品 / 论文（非代码借鉴）
