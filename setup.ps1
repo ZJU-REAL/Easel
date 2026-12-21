@@ -470,6 +470,19 @@ function Get-NormalizedLines([string]$Text) {
     return @($Text -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 }
 
+function Read-InstallLogTail([string]$Path) {
+    # UTF-8 for streamed logs, with BOM detection for PowerShell 5.1 UTF-16 redirects.
+    $reader = New-Object System.IO.StreamReader($Path, [Text.Encoding]::UTF8, $true)
+    $lines = New-Object 'System.Collections.Generic.Queue[string]'
+    try {
+        while (-not $reader.EndOfStream) {
+            $lines.Enqueue($reader.ReadLine())
+            if ($lines.Count -gt 40) { [void]$lines.Dequeue() }
+        }
+        return $lines.ToArray()
+    } finally { $reader.Dispose() }
+}
+
 function Write-NativeOutput([string]$Text) {
     $lines = @(Get-NormalizedLines $Text)
     $emitted = $false
@@ -531,14 +544,14 @@ function Invoke-WithProgress([string]$Label, [string]$Exe, [string[]]$Arguments,
         Add-TuiMessage "[FAIL] $Label 失败" 'Red'
         Add-TuiMessage '日志尾部：' 'Yellow'
         foreach ($f in @($log, $errLog)) {
-            if (Test-Path $f) { Get-Content $f -Tail 40 -ErrorAction SilentlyContinue | ForEach-Object { Add-TuiMessage $_ 'Red' } }
+            if (Test-Path $f) { Read-InstallLogTail $f | ForEach-Object { Add-TuiMessage $_ 'Red' } }
         }
         Add-TuiMessage "详细日志：$log；$errLog" 'DarkGray'
         if ($script:CurrentStepIndex) { Render-TuiProgress $script:CurrentStepSubtitle }
     } else {
         Write-Host "  [FAIL] $Label 失败" -ForegroundColor Red
         foreach ($f in @($log, $errLog)) {
-            if (Test-Path $f) { Get-Content $f -Tail 40 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ } }
+            if (Test-Path $f) { Read-InstallLogTail $f | ForEach-Object { Write-Host $_ } }
         }
         Write-Host "      详细日志：$log；$errLog" -ForegroundColor DarkGray
     }
@@ -752,18 +765,21 @@ function Invoke-TuiProcessCapture {
         # Drain both streams before writing stdin, so chatty programs cannot deadlock.
         if ($StdoutPath) {
             $outStream = [IO.File]::Create($StdoutPath)
-            $preamble = [Text.Encoding]::UTF8.GetPreamble()
+            $preamble = [byte[]]@(0xef, 0xbb, 0xbf)
             $outStream.Write($preamble, 0, $preamble.Length)
             $stdoutTask = $process.StandardOutput.BaseStream.CopyToAsync($outStream)
         } else { $stdoutTask = $process.StandardOutput.ReadToEndAsync() }
         if ($StderrPath) {
             $errStream = [IO.File]::Create($StderrPath)
-            $preamble = [Text.Encoding]::UTF8.GetPreamble()
+            $preamble = [byte[]]@(0xef, 0xbb, 0xbf)
             $errStream.Write($preamble, 0, $preamble.Length)
             $stderrTask = $process.StandardError.BaseStream.CopyToAsync($errStream)
         } else { $stderrTask = $process.StandardError.ReadToEndAsync() }
-        if ($null -ne $InputText) { $process.StandardInput.Write($InputText) }
-        $process.StandardInput.Close()
+        if ($null -ne $InputText) {
+            $inputBytes = [Text.Encoding]::UTF8.GetBytes($InputText)
+            $process.StandardInput.BaseStream.Write($inputBytes, 0, $inputBytes.Length)
+        }
+        $process.StandardInput.BaseStream.Close()
         while (-not $process.HasExited) {
             if ((Update-TuiDetailsFromKeys) -and $script:CurrentStepIndex) {
                 Render-TuiProgress $script:CurrentStepSubtitle

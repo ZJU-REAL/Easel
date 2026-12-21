@@ -74,7 +74,7 @@ $script:InstallLogDir={ps_literal(tmp_path / 'logs')}
 $passed=Invoke-WithProgress 'same label' {ps_literal(sys.executable)} @('-c',{ps_literal(code)},'0') {ps_literal(tmp_path)}
 $failed=Invoke-WithProgress 'same label' {ps_literal(sys.executable)} @('-c',{ps_literal(code)},'3') {ps_literal(tmp_path)}
 $files=@(Get-ChildItem $script:InstallLogDir)
-Write-Output ('JSON:' + (ConvertTo-Json -InputObject @{{passed=$passed;failed=$failed;files=@($files.FullName);decoded=@($files | ForEach-Object {{Get-Content $_.FullName -Raw}})}} -Compress))
+Write-Output ('JSON:' + (ConvertTo-Json -InputObject @{{passed=$passed;failed=$failed;files=@($files.FullName);decoded=@($files | ForEach-Object {{[string]::Join("`n", [string[]]@(Read-InstallLogTail $_.FullName))}})}} -Compress))
 ''')
     assert result['passed'] is True and result['failed'] is False
     assert len(result['files']) == 4

@@ -382,7 +382,7 @@ def test_setup_ps1_quiets_dependency_commands_and_keeps_logs() -> None:
     assert "while (-not $process.HasExited)" in text
     assert "Start-Sleep -Milliseconds 100" in text
     assert "if ((Update-TuiDetailsFromKeys) -and $script:CurrentStepIndex)" in text
-    assert "Get-Content $f -Tail 40" in text
+    assert "Read-InstallLogTail $f" in text
     assert "Remove-Item $log" not in text
 
 
