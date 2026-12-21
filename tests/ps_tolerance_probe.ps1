@@ -19,6 +19,15 @@ $i = $src.IndexOf('# ---- 失败收集')
 $j = $src.IndexOf('# JSON 值的配置写入')
 if ($i -lt 0 -or $j -lt 0) { Fail "切片锚点没找到（setup.ps1 结构变了？i=$i j=$j）" }
 Invoke-Expression $src.Substring($i, $j - $i)
+# The capture layer now normalizes output using helpers defined before this slice.
+$helperNames = @('Get-NormalizedLines', 'Write-NativeOutput')
+$tree = [System.Management.Automation.Language.Parser]::ParseInput($src, [ref]$null, [ref]$null)
+$helpers = @($tree.FindAll({ param($node)
+    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+    $helperNames -contains $node.Name
+}, $true))
+if ($helpers.Count -ne $helperNames.Count) { Fail '安装器输出辅助函数缺失' }
+foreach ($helper in $helpers) { Invoke-Expression $helper.Extent.Text }
 
 # 假 openclaw：对 $env:REJECT_KEY 指定的 key 退出 1 并**往 stderr 写**
 $fakeDir = Join-Path ([System.IO.Path]::GetTempPath()) "easel-fake-oc-$(Get-Random)"
