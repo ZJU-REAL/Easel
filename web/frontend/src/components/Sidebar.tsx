@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ChatSession } from '../lib/store';
 import type { ComponentType } from 'react';
 import {
   IconChat, IconSkills, IconOutputs, IconAccounts, IconProfile,
   IconNewChat, IconEdit, IconArchive, IconUnarchive, IconTrash, IconChevron,
-  IconDashboard,
+  IconDashboard, IconSideSession,
 } from './icons';
 import { IconGear } from './settingsIcons';
 import ThemeToggle from './ThemeToggle';
@@ -54,6 +54,8 @@ export default function Sidebar({
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [showArchived, setShowArchived] = useState(false);
+  // 旁路会话默认折叠在所属主会话下：记录哪些主会话被手动展开（避免侧栏被大量旁路刷屏）
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
 
   const startRename = (s: ChatSession) => { setRenamingId(s.id); setRenameValue(s.title); };
   const commitRename = () => {
@@ -61,13 +63,30 @@ export default function Sidebar({
     setRenamingId(null);
   };
 
-  const active = sessions.filter((s) => !s.archived && (s.messages.length > 0 || s.id === activeSessionId));
+  const visible = sessions.filter((s) => !s.archived && (s.messages.length > 0 || s.id === activeSessionId));
+  // 主会话 / 旁路会话分开：旁路挂在所属主会话下，父会话已删除的作为孤儿单独列出
+  const mains = visible.filter((s) => !s.parentSessionId);
+  const orphans = visible.filter((s) => s.parentSessionId && !sessions.some((p) => p.id === s.parentSessionId));
   const archived = sessions.filter((s) => s.archived);
+  const childrenOf = (parentId: string) => visible.filter((s) => s.parentSessionId === parentId);
 
-  const renderItem = (s: ChatSession, isArchived: boolean) => {
+  // 当前停在某个旁路会话时，自动展开它的父会话，让「我在哪条支线」一目了然
+  const activeParentId = sessions.find((s) => s.id === activeSessionId)?.parentSessionId;
+  useEffect(() => {
+    if (!activeParentId) return;
+    setExpandedIds((prev) => (prev.has(activeParentId) ? prev : new Set(prev).add(activeParentId)));
+  }, [activeParentId]);
+
+  const toggleExpand = (id: string) => setExpandedIds((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+
+  const renderItem = (s: ChatSession, isArchived: boolean, depth: 0 | 1 = 0) => {
     if (renamingId === s.id) {
       return (
-        <div key={s.id} className="session-item">
+        <div key={s.id} className={`session-item ${depth === 1 ? 'session-sub' : ''}`}>
           <input
             className="session-rename-input"
             value={renameValue}
@@ -83,13 +102,38 @@ export default function Sidebar({
         </div>
       );
     }
-    return (
+    // 血缘提示：旁路会话 tooltip 指向父会话标题（父已删除则降级提示，不崩溃）
+    const parent = s.parentSessionId ? sessions.find((p) => p.id === s.parentSessionId) : undefined;
+    const derivedTip = s.parentSessionId
+      ? (parent ? `派生自「${parent.title}」` : '所属主会话已删除')
+      : undefined;
+    const kids = depth === 0 ? childrenOf(s.id) : [];
+    const expanded = expandedIds.has(s.id);
+    // 旁路会话的「旁路 · 」前缀由派生时注入，用于旧版平铺列表区分；
+    // 现在旁路已嵌套并用分支图标标识，侧栏显示时去掉该前缀，只留真实标题。
+    const displayTitle = s.parentSessionId ? s.title.replace(/^旁路\s*·\s*/, '') : s.title;
+
+    const row = (
       <div
         key={s.id}
-        className={`session-item ${s.id === activeSessionId ? 'active' : ''}`}
+        className={`session-item ${depth === 1 ? 'session-sub' : ''} ${s.id === activeSessionId ? 'active' : ''}`}
         onClick={() => onSessionSelect(s.id)}
       >
-        <span className="session-item-title">{s.title}</span>
+        {depth === 0 && kids.length > 0 ? (
+          <button className={`session-toggle ${expanded ? 'open' : ''}`}
+            onClick={(e) => { e.stopPropagation(); toggleExpand(s.id); }}
+            title={expanded ? '收起旁路会话' : `展开 ${kids.length} 条旁路会话`}>
+            <IconChevron size={12} />
+          </button>
+        ) : (
+          <span className={`session-lead ${s.parentSessionId ? 'side' : ''}`}>
+            {s.parentSessionId ? <IconSideSession size={12} /> : null}
+          </span>
+        )}
+        <span className="session-item-title" title={derivedTip || displayTitle}>{displayTitle}</span>
+        {depth === 0 && kids.length > 0 && (
+          <span className="session-side-count" title={`${kids.length} 条旁路会话`}>{kids.length}</span>
+        )}
         <div className="session-actions">
           <button className="session-act" title="重命名"
             onClick={(e) => { e.stopPropagation(); startRename(s); }}><IconEdit size={14} /></button>
@@ -100,6 +144,17 @@ export default function Sidebar({
           <button className="session-act danger" title="删除"
             onClick={(e) => { e.stopPropagation(); onSessionDelete(s.id); }}><IconTrash size={14} /></button>
         </div>
+      </div>
+    );
+
+    return (
+      <div key={s.id} className="session-group">
+        {row}
+        {kids.length > 0 && expanded && (
+          <div className="session-children">
+            {kids.map((k) => renderItem(k, isArchived, 1))}
+          </div>
+        )}
       </div>
     );
   };
@@ -134,7 +189,8 @@ export default function Sidebar({
             <IconNewChat size={13} /> 新对话
           </button>
         </div>
-        {active.map((s) => renderItem(s, false))}
+        {mains.map((s) => renderItem(s, false))}
+        {orphans.map((s) => renderItem(s, false))}
 
         {archived.length > 0 && (
           <>
@@ -146,6 +202,8 @@ export default function Sidebar({
           </>
         )}
       </div>
+
+      {/* 派生粒度菜单已移至对话页顶部按钮（ChatPage side popover) */}
 
       <div className="sidebar-status">
         <span className={`status-dot ${gatewayStatus === 'connected' ? '' : 'offline'}`} />
