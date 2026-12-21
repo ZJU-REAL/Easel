@@ -128,6 +128,7 @@ def test_windows_skip_executes_real_branch_without_calling_openclaw(tmp_path, ex
         f"$Root = {ps_string(tmp_path)}\n$Python = {ps_string(sys.executable)}\n"
         "function Info($Message) {}\nfunction Ok($Message) {}\n"
         "function Step($Index, $Title, $Subtitle) {}\n"
+        "function Write-InstallReport {}\n"
         "function Fail($Message) { throw $Message }\nfunction Read-EnvFile($Path) { return @{} }\n"
         "function openclaw { throw 'Must not call OpenClaw' }\n"
         "function npm { throw 'Must not install OpenClaw' }\n"
