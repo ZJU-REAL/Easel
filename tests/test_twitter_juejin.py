@@ -695,4 +695,4 @@ def test_window_login_cookie_written_during_navigation_is_still_fresh(tmp_path, 
     args = SimpleNamespace(platform="twitter-x", profile_base=None, qr_out=str(tmp_path / "qr.png"),
                            status_file=str(status), timeout=1, headed=True)
     assert web_publisher.cmd_login_qr(args) == 0
-    assert json.loads(status.read_text())["state"] == "success"
+    assert json.loads(status.read_text(encoding="utf-8"))["state"] == "success"
