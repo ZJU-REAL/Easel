@@ -752,10 +752,14 @@ function Invoke-TuiProcessCapture {
         # Drain both streams before writing stdin, so chatty programs cannot deadlock.
         if ($StdoutPath) {
             $outStream = [IO.File]::Create($StdoutPath)
+            $preamble = [Text.Encoding]::UTF8.GetPreamble()
+            $outStream.Write($preamble, 0, $preamble.Length)
             $stdoutTask = $process.StandardOutput.BaseStream.CopyToAsync($outStream)
         } else { $stdoutTask = $process.StandardOutput.ReadToEndAsync() }
         if ($StderrPath) {
             $errStream = [IO.File]::Create($StderrPath)
+            $preamble = [Text.Encoding]::UTF8.GetPreamble()
+            $errStream.Write($preamble, 0, $preamble.Length)
             $stderrTask = $process.StandardError.BaseStream.CopyToAsync($errStream)
         } else { $stderrTask = $process.StandardError.ReadToEndAsync() }
         if ($null -ne $InputText) { $process.StandardInput.Write($InputText) }
