@@ -752,6 +752,10 @@ function Invoke-TuiProcessCapture {
     $startInfo.RedirectStandardInput = $true
     $startInfo.RedirectStandardOutput = $true
     $startInfo.RedirectStandardError = $true
+    $hasInputEncoding = $null -ne $startInfo.PSObject.Properties['StandardInputEncoding']
+    if ($hasInputEncoding) {
+        $startInfo.StandardInputEncoding = New-Object System.Text.UTF8Encoding($false)
+    }
     $startInfo.StandardOutputEncoding = New-Object System.Text.UTF8Encoding($false)
     $startInfo.StandardErrorEncoding = New-Object System.Text.UTF8Encoding($false)
     if ($WorkDir) { $startInfo.WorkingDirectory = $WorkDir }
@@ -760,7 +764,18 @@ function Invoke-TuiProcessCapture {
     $started = $false
     $outStream = $null; $errStream = $null
     try {
-        if (-not $process.Start()) { throw "无法启动进程：$Exe" }
+        # .NET Framework creates an autoflushing stdin writer using Console.InputEncoding.
+        # Select BOM-free UTF-8 before Start, then restore the console immediately.
+        $previousInputEncoding = $null
+        try {
+            if (-not $hasInputEncoding) {
+                $previousInputEncoding = [Console]::InputEncoding
+                [Console]::InputEncoding = New-Object System.Text.UTF8Encoding($false)
+            }
+            if (-not $process.Start()) { throw "无法启动进程：$Exe" }
+        } finally {
+            if ($previousInputEncoding) { [Console]::InputEncoding = $previousInputEncoding }
+        }
         $started = $true
         # Drain both streams before writing stdin, so chatty programs cannot deadlock.
         if ($StdoutPath) {
