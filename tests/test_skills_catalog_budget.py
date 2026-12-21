@@ -160,6 +160,10 @@ def _run_installer_plan(isolated, shell, *, env_text="", reject=False):
         source = (PROJECT_ROOT / "setup.ps1").read_text(encoding="utf-8-sig")
         start = source.index("function Set-OpenClawSkillsBudget {")
         body = source[start:source.index("\nfunction Set-OpenClawConfigQuiet", start)]
+        helpers = []
+        for name in ("Invoke-PythonStdinCapture", "Get-NormalizedLines"):
+            helper_start = source.index(f"function {name}")
+            helpers.append(source[helper_start:source.index("\n}\n", helper_start) + 3])
         script = root / "probe.ps1"
         script.write_text(
             "param($Python, $Root)\n$ErrorActionPreference = 'Stop'\n"
@@ -169,7 +173,7 @@ def _run_installer_plan(isolated, shell, *, env_text="", reject=False):
             "function Set-OpenClawConfig($Key, $Value, [switch]$Json, $Label) {\n"
             "if ($env:REJECT_SKILLS) { Add-Warning $Label 'Unrecognized key' ''; return }\n"
             "Write-Output \"SET|$Key|$Value\"\n}\n"
-            + body + "\nSet-OpenClawSkillsBudget\nWrite-Output DONE\n", encoding="utf-8-sig")
+            + "\n".join(helpers) + body + "\nSet-OpenClawSkillsBudget\nWrite-Output DONE\n", encoding="utf-8-sig")
         result = subprocess.run([executable, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                                  "-File", str(script), sys.executable, str(root)],
                                 capture_output=True, text=True, encoding="utf-8", errors="replace", env=environment, timeout=30)
