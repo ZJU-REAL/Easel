@@ -54,3 +54,14 @@ SKILL.md 规定：涉及农历节日的公历日期一律调用 `scripts/lunar.p
 - 社媒营销日历工具（新榜营销日历、千瓜营销日历）的节点分类体系
 - 电商平台官方大促日历（淘宝/京东/拼多多/抖音电商）
 - 内容创作者社区的节日营销经验总结
+
+## 历法常数修正（PR #238）
+
+感谢 JinyangWang27 对照香港天文台年表定位 1933、1996、2060 三年的常数错误。
+保留标准库换算与现有来源，将这三项分别修正为 `0x16a95`、`0x05ac0`、`0x092e0`，
+并增加 1933-07-23（六月初一）、1996-09-27（中秋）、2060-04-30（四月初一）自测锚点。
+官方对照表：[1933](https://www.hko.gov.hk/tc/gts/time/calendar/pdf/files/1933.pdf)、
+[1996](https://www.hko.gov.hk/tc/gts/time/calendar/pdf/files/1996.pdf)、
+[2060](https://www.hko.gov.hk/tc/gts/time/calendar/pdf/files/2060.pdf)。
+
+本次采用作者提供的只修常数方案，无新增 `lunar-lite` 或 Rust 扩展依赖；原有支持范围与输出格式保持。
