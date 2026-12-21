@@ -23,7 +23,9 @@ def probe(shell, tmp_path, body):
     source = SETUP.read_text(encoding='utf-8-sig')
     prefix = source[:source.index('# Write-Host "`nEasel · Windows 安装向导"')]
     script = tmp_path / 'installer-probe.ps1'
-    script.write_text(prefix + '\n$script:CurrentStepIndex=$null\n' + body, encoding='utf-8-sig')
+    script.write_text(prefix + '\n$script:CurrentStepIndex=$null\n'
+                      '[Console]::OutputEncoding=[Text.Encoding]::UTF8\n'
+                      '$OutputEncoding=[Console]::OutputEncoding\n' + body, encoding='utf-8-sig')
     result = subprocess.run([executable, '-NoLogo', '-NoProfile', '-NonInteractive',
                              '-ExecutionPolicy', 'Bypass', '-File', str(script)],
                             capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=30)
