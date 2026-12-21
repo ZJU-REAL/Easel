@@ -182,7 +182,7 @@ Easel は、つながった 5 つのワークフローに沿って動きます�
 
 ## 🚀 クイックスタート
 
-必要なもの：Linux、macOS、または Windows 10/11、Python 3.10+、Git。インストーラーは、Node.js 24.22.1+（24.x）、26.12.1+（26.x）、または 27+（25.x は非対応）と、FFmpeg、Playwright/Chromium を確認します。Node.js がない場合は、プラットフォームごとの手順を案内します。
+必要なもの：Linux、macOS、または Windows 10/11、Python 3.10+（Windows インストーラーは onnxruntime wheel に対応する 3.10–3.14 を選択）、Git。インストーラーは、Node.js 24.22.1+（24.x）、26.12.1+（26.x）、または 27+（25.x は非対応）と、FFmpeg、Playwright/Chromium を確認します。Node.js がない場合は、プラットフォームごとの手順を案内します。
 
 ```bash
 git clone git@github.com:ZJU-REAL/Easel.git
