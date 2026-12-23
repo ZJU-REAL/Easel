@@ -152,14 +152,18 @@ def _parse_srt_vtt(raw: str) -> list[dict]:
 
 def _parse_ass(raw: str) -> list[dict]:
     cues: list[dict] = []
-    raw = raw.replace("\r\n", "\n").replace("\r", "\n")
+    raw = raw.replace("\r\n", "\n").replace("\r", "\n").lstrip("\ufeff")
+    section = ""
     fmt_fields: list[str] = []
     idx = 0
     for line in raw.split("\n"):
         s = line.strip()
-        if s.startswith("Format:") and not fmt_fields:
+        if s.startswith("[") and s.endswith("]"):
+            section = s.lower()
+            continue
+        if s.startswith("Format:") and section == "[events]":
             fmt_fields = [f.strip().lower() for f in s[len("Format:"):].split(",")]
-        elif s.startswith("Dialogue:"):
+        elif s.startswith("Dialogue:") and section in ("", "[events]"):
             body = s[len("Dialogue:"):]
             # Text 是最后一个字段，前面按逗号切固定数量
             n = len(fmt_fields) if fmt_fields else 10
