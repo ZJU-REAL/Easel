@@ -1,3 +1,4 @@
+import { ui } from '../lib/locale.ts';
 import { useEffect, useRef, useState } from 'react';
 import { cancelCodexLogin, fetchCodexLogin, logoutCodex, startCodexLogin } from '../lib/api';
 import type { CodexLoginState } from '../lib/api';
@@ -39,7 +40,7 @@ export default function CodexLogin({ disabled, authenticated, onConnected }: {
         if (value.state === 'starting' || value.state === 'pending' || value.state === 'logging_out') timer = setTimeout(() => void poll(), 1500);
       } catch {
         if (alive && current === generation.current) {
-          setPollError('暂时无法读取登录进度，正在重试…');
+          setPollError(ui("暂时无法读取登录进度，正在重试…"));
           timer = setTimeout(() => void poll(), 3000);
         }
       }
@@ -84,7 +85,7 @@ export default function CodexLogin({ disabled, authenticated, onConnected }: {
     }
   };
   const logout = async () => {
-    if (!window.confirm('退出 Codex 后，Easel 将无法继续使用 Codex，直到你再次登录。已有对话和作品会保留。确定退出吗？')) return;
+    if (!window.confirm(ui("退出 Codex 后，Easel 将无法继续使用 Codex，直到你再次登录。已有对话和作品会保留。确定退出吗？"))) return;
     setBusy(true);
     setError('');
     generation.current += 1;
@@ -102,26 +103,25 @@ export default function CodexLogin({ disabled, authenticated, onConnected }: {
     }
   };
 
-  return <div aria-label="Codex 登录">
+  return <div aria-label={ui("Codex 登录")}>
     <div className="settings-native-models">
       <button className="btn btn-sm" disabled={disabled || busy || pending}
-        onClick={() => void start('browser')}>{busy && !pending ? '准备登录…' : loggedIn ? '重新登录 Codex' : '登录 Codex'}</button>
+        onClick={() => void start('browser')}>{busy && !pending ? ui("准备登录…") : loggedIn ? ui("重新登录 Codex") : ui("登录 Codex")}</button>
       <button className="btn btn-sm" disabled={disabled || busy || pending}
-        onClick={() => void start('device')}>使用验证码登录</button>
+        onClick={() => void start('device')}>{ui("使用验证码登录")}</button>
       {loggedIn && <button className="btn btn-sm" disabled={disabled || busy || pending}
-        onClick={() => void logout()}>退出登录</button>}
-      {cancellable && <button className="btn btn-sm" disabled={busy} onClick={() => void cancel()}>取消登录</button>}
+        onClick={() => void logout()}>{ui("退出登录")}</button>}
+      {cancellable && <button className="btn btn-sm" disabled={busy} onClick={() => void cancel()}>{ui("取消登录")}</button>}
     </div>
-    {login.userCode && <p className="desc">请在官方页面输入验证码：<strong>{login.userCode}</strong></p>}
+    {login.userCode && <p className="desc">{ui("请在官方页面输入验证码：")}<strong>{login.userCode}</strong></p>}
     {login.authUrl && <p className="desc">
-      <a href={login.authUrl} target="_blank" rel="noopener noreferrer">打开官方登录页</a>
-      {' '}· 如果新窗口未打开，可点击此链接。
+      <a href={login.authUrl} target="_blank" rel="noopener noreferrer">{ui("打开官方登录页")}</a>
+      {' '}{ui("· 如果新窗口未打开，可点击此链接。")}
     </p>}
     {login.message && <p className="desc" role="status">{login.message}</p>}
     {error && <p className="desc" role="status">{error}</p>}
     {pollError && <p className="desc" role="status">{pollError}</p>}
-    <p className="desc">使用 ChatGPT 账号在官方页面授权，完成后自动更新状态。
-      无法跳转或无法返回时，可使用验证码登录。
-      {authenticated ? '重新登录会更新本机 Codex 使用的账号。' : ''}</p>
+    <p className="desc">{ui("使用 ChatGPT 账号在官方页面授权，完成后自动更新状态。\n      无法跳转或无法返回时，可使用验证码登录。")}
+      {authenticated ? ui("重新登录会更新本机 Codex 使用的账号。") : ''}</p>
   </div>;
 }

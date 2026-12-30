@@ -1,3 +1,4 @@
+import { ui } from '../lib/locale.ts';
 import { useEffect, useState } from 'react';
 
 type Theme = 'light' | 'dark';
@@ -50,8 +51,8 @@ export default function ThemeToggle() {
     <button
       type="button"
       className="theme-toggle"
-      aria-label={dark ? '切换到日间模式' : '切换到夜间模式'}
-      title={dark ? '切换到日间模式' : '切换到夜间模式'}
+      aria-label={dark ? ui("切换到日间模式") : ui("切换到夜间模式")}
+      title={dark ? ui("切换到日间模式") : ui("切换到夜间模式")}
       onClick={toggle}
     >
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

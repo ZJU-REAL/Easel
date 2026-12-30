@@ -1,3 +1,4 @@
+import { ui, locale, sourceLabel } from '../lib/locale.ts';
 import { useState, useEffect, useRef } from 'react';
 import {
   fetchTrends, fetchSchedule, fetchOutputs, fetchAccounts, fetchIdeas,
@@ -19,7 +20,8 @@ import {
 function fmtNum(n: number | null): string {
   if (n == null) return '—';
   const a = Math.abs(n);
-  if (a >= 10000) return (n / 10000).toFixed(a >= 100000 ? 0 : 1) + '万';
+  if (locale === 'en') return new Intl.NumberFormat('en', { notation: 'compact' }).format(n);
+  if (a >= 10000) return (n / 10000).toFixed(a >= 100000 ? 0 : 1) + ui("万");
   return String(n);
 }
 /** 增长量渲染信息：正=绿↑，负=红↓，0/缺失=不显示。 */
@@ -39,7 +41,7 @@ interface DashboardProps {
   onUseTopic: (title: string) => void;
 }
 
-const STATUS_LABEL: Record<string, string> = { idea: '选题', draft: '草稿', scheduled: '待发', published: '已发' };
+const STATUS_LABEL: Record<string, string> = { idea: ui("选题"), draft: ui("草稿"), scheduled: ui("待发"), published: ui("已发") };
 
 export default function DashboardPage({ persona, onNavigate, onUseTopic }: DashboardProps) {
   const [trends, setTrends] = useState<TrendGroup[]>([]);
@@ -111,14 +113,14 @@ export default function DashboardPage({ persona, onNavigate, onUseTopic }: Dashb
       }))
       .catch((error: unknown) => {
         setAnaErrors((errors) => ({ ...errors, [platform]: error instanceof Error
-          ? error.message : '抓取失败，请稍后重试' }));
+          ? error.message : ui("抓取失败，请稍后重试") }));
         setAnaData((d) => ({ ...d, [platform]: 'error' as const }));
       })
       .finally(() => anaPending.current.delete(platform));
   };
 
   const hour = new Date().getHours();
-  const greet = hour < 6 ? '夜深了' : hour < 12 ? '上午好' : hour < 14 ? '中午好' : hour < 18 ? '下午好' : '晚上好';
+  const greet = hour < 6 ? ui("夜深了") : hour < 12 ? ui("上午好") : hour < 14 ? ui("中午好") : hour < 18 ? ui("下午好") : ui("晚上好");
   // 本地日期（与日历页 ymd 一致）：toISOString 是 UTC，会把「今天」错判成昨天/明天
   const today = new Date();
   const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
@@ -130,19 +132,19 @@ export default function DashboardPage({ persona, onNavigate, onUseTopic }: Dashb
   const loggedIn = accounts.filter((a) => a.loggedIn).length;
 
   const quick: { label: string; page: Page; Icon: typeof IconChat }[] = [
-    { label: '开始对话', page: 'chat', Icon: IconChat },
-    { label: '看热点', page: 'trends', Icon: IconFire },
-    { label: '拆爆款', page: 'breakdown', Icon: IconSkills },
-    { label: '记选题', page: 'ideas', Icon: IconIdea },
-    { label: '排日历', page: 'calendar', Icon: IconCalendar },
-    { label: '去发布', page: 'publish', Icon: IconPublish },
+    { label: ui("开始对话"), page: 'chat', Icon: IconChat },
+    { label: ui("看热点"), page: 'trends', Icon: IconFire },
+    { label: ui("拆爆款"), page: 'breakdown', Icon: IconSkills },
+    { label: ui("记选题"), page: 'ideas', Icon: IconIdea },
+    { label: ui("排日历"), page: 'calendar', Icon: IconCalendar },
+    { label: ui("去发布"), page: 'publish', Icon: IconPublish },
   ];
 
   const stats: { label: string; value: string; page: Page; Icon: typeof IconChat }[] = [
-    { label: '待做选题', value: String(pendingIdeas.length), page: 'ideas', Icon: IconIdea },
-    { label: '待发排期', value: String(upcoming.length), page: 'calendar', Icon: IconCalendar },
-    { label: '内容项目', value: String(outputs.length), page: 'outputs', Icon: IconOutputs },
-    { label: '已登录账号', value: `${loggedIn}/${accounts.length}`, page: 'accounts', Icon: IconAccounts },
+    { label: ui("待做选题"), value: String(pendingIdeas.length), page: 'ideas', Icon: IconIdea },
+    { label: ui("待发排期"), value: String(upcoming.length), page: 'calendar', Icon: IconCalendar },
+    { label: ui("内容项目"), value: String(outputs.length), page: 'outputs', Icon: IconOutputs },
+    { label: ui("已登录账号"), value: `${loggedIn}/${accounts.length}`, page: 'accounts', Icon: IconAccounts },
   ];
 
   return (
@@ -150,8 +152,8 @@ export default function DashboardPage({ persona, onNavigate, onUseTopic }: Dashb
       <div className="dash-hero">
         <h1 className="page-title">{greet} 👋</h1>
         <p className="page-subtitle">
-          {persona ? `围绕「${persona}」，开始今天的创作。` : '把灵感变成作品，开始今天的创作。'}
-          从热点到发布，一站式搞定今天的内容。
+          {persona ? ui("围绕「{0}」，开始今天的创作。", persona) : ui("把灵感变成作品，开始今天的创作。")}
+          {locale === "en" ? " " : ""}{ui("从热点到发布，一站式搞定今天的内容。")}
         </p>
         <div className="dash-quick">
           {quick.map((q) => (
@@ -175,18 +177,18 @@ export default function DashboardPage({ persona, onNavigate, onUseTopic }: Dashb
 
       <div className="dash-grid">
         {/* 今日热点 */}
-        <ContentPanel className="dash-card" label="今日热点列表" header={<div className="dash-card-head">
-            <span><IconFire size={16} /> 今日热点</span>
-            <button className="dash-more" onClick={() => onNavigate('trends')}>热点雷达 →</button>
+        <ContentPanel className="dash-card" label={ui("今日热点列表")} header={<div className="dash-card-head">
+            <span><IconFire size={16} /> {ui("今日热点")}</span>
+            <button className="dash-more" onClick={() => onNavigate('trends')}>{ui("热点雷达 →")}</button>
           </div>}>
-          {trends.length === 0 && <div className="dash-empty">暂无热点，请到热点雷达查看数据源状态。</div>}
+          {trends.length === 0 && <div className="dash-empty">{ui("暂无热点，请到热点雷达查看数据源状态。")}</div>}
           {trends.map((g) => (
             <div key={g.platform} className="dash-trend-group">
-              <div className="dash-trend-plat">{g.label}{g.stale ? ' · 过期缓存' : ''}</div>
+              <div className="dash-trend-plat">{sourceLabel(g.platform, g.label)}{g.stale ? ui(" · 过期缓存") : ''}</div>
               {g.error && <div className="dash-empty">{g.error.message}</div>}
-              {g.ok && g.items.length === 0 && <div className="dash-empty">采集成功，暂无热点</div>}
+              {g.ok && g.items.length === 0 && <div className="dash-empty">{ui("采集成功，暂无热点")}</div>}
               {g.items.slice(0, 3).map((it, i) => (
-                <div key={i} className="dash-trend-item" title={`${it.title}（点击做成内容）`}>
+                <div key={i} className="dash-trend-item" title={ui("{0}（点击做成内容）", it.title)}>
                   <span className="dash-trend-title" onClick={() => onUseTopic(it.title)}>{it.title}</span>
                 </div>
               ))}
@@ -195,13 +197,13 @@ export default function DashboardPage({ persona, onNavigate, onUseTopic }: Dashb
         </ContentPanel>
 
         {/* 选题库 */}
-        <ContentPanel className="dash-card" label="待做选题列表" header={<div className="dash-card-head">
-            <span><IconIdea size={16} /> 选题库 · 待做</span>
-            <button className="dash-more" onClick={() => onNavigate('ideas')}>全部 →</button>
+        <ContentPanel className="dash-card" label={ui("待做选题列表")} header={<div className="dash-card-head">
+            <span><IconIdea size={16} /> {ui("选题库 · 待做")}</span>
+            <button className="dash-more" onClick={() => onNavigate('ideas')}>{ui("全部 →")}</button>
           </div>}>
-          {pendingIdeas.length === 0 && <div className="dash-empty">还没攒选题，去热点雷达收藏几个吧</div>}
+          {pendingIdeas.length === 0 && <div className="dash-empty">{ui("还没攒选题，去热点雷达收藏几个吧")}</div>}
           {pendingIdeas.slice(0, 5).map((it) => (
-            <div key={it.id} className="dash-idea" onClick={() => onUseTopic(it.title)} title="点击做成内容">
+            <div key={it.id} className="dash-idea" onClick={() => onUseTopic(it.title)} title={ui("点击做成内容")}>
               <span className="dash-idea-title">{it.title}</span>
               {it.source && <span className="badge">{it.source}</span>}
             </div>
@@ -209,73 +211,73 @@ export default function DashboardPage({ persona, onNavigate, onUseTopic }: Dashb
         </ContentPanel>
 
         {/* 近期排期 */}
-        <ContentPanel className="dash-card" label="近期排期列表" header={<div className="dash-card-head">
-            <span><IconCalendar size={16} /> 近期排期</span>
-            <button className="dash-more" onClick={() => onNavigate('calendar')}>日历 →</button>
+        <ContentPanel className="dash-card" label={ui("近期排期列表")} header={<div className="dash-card-head">
+            <span><IconCalendar size={16} /> {ui("近期排期")}</span>
+            <button className="dash-more" onClick={() => onNavigate('calendar')}>{ui("日历 →")}</button>
           </div>}>
-          {upcoming.length === 0 && <div className="dash-empty">暂无排期，去日历安排一条吧</div>}
+          {upcoming.length === 0 && <div className="dash-empty">{ui("暂无排期，去日历安排一条吧")}</div>}
           {upcoming.map((s) => (
             <div key={s.id} className="dash-sched" onClick={() => onNavigate('calendar')}>
               <span className="dash-sched-date">{s.date.slice(5)}</span>
-              <span className="dash-sched-title">{s.platform ? `[${s.platform}] ` : ''}{s.title}</span>
+              <span className="dash-sched-title">{s.platform ? `[${ui(s.platform)}] ` : ''}{s.title}</span>
               <span className="badge">{STATUS_LABEL[s.status] || s.status}</span>
             </div>
           ))}
         </ContentPanel>
 
         {/* 最近产物 */}
-        <ContentPanel className="dash-card dash-card-top" label="最近产物列表" header={<div className="dash-card-head">
-            <span><IconOutputs size={16} /> 最近产物</span>
-            <button className="dash-more" onClick={() => onNavigate('outputs')}>内容库 →</button>
+        <ContentPanel className="dash-card dash-card-top" label={ui("最近产物列表")} header={<div className="dash-card-head">
+            <span><IconOutputs size={16} /> {ui("最近产物")}</span>
+            <button className="dash-more" onClick={() => onNavigate('outputs')}>{ui("内容库 →")}</button>
           </div>}>
-          {recent.length === 0 && <div className="dash-empty">还没有产物，去对话生成第一条吧</div>}
+          {recent.length === 0 && <div className="dash-empty">{ui("还没有产物，去对话生成第一条吧")}</div>}
           {recent.map((g) => (
             <div key={g.name} className="dash-output" onClick={() => onNavigate('outputs')}>
               <span className="dash-output-name">{g.meta?.title || g.name}</span>
-              <span className="badge">{g.meta?.platform || (g.type === 'dir' ? `${g.fileCount ?? 0} 文件` : '单文件')}</span>
+              <span className="badge">{g.meta?.platform || (g.type === 'dir' ? ui("{0} 文件", g.fileCount ?? 0) : ui("单文件"))}</span>
             </div>
           ))}
         </ContentPanel>
 
         {/* 创作数据（归因层）：选平台自动拉取登录账号的粉丝/获赞/关注 + 多窗口增长 + 近7日环比 + 最新笔记 */}
-        <ContentPanel className="dash-card dash-card-wide" label="创作数据" header={<div className="dash-card-head">
-            <span><IconAccounts size={16} /> 创作数据</span>
+        <ContentPanel className="dash-card dash-card-wide" label={ui("创作数据")} header={<div className="dash-card-head">
+            <span><IconAccounts size={16} /> {ui("创作数据")}</span>
             {anaSel && anaData[anaSel] && anaData[anaSel] !== 'loading' && (
-              <button className="dash-more" onClick={() => runAna(anaSel)}>刷新 →</button>
+              <button className="dash-more" onClick={() => runAna(anaSel)}>{ui("刷新 →")}</button>
             )}
           </div>}>
           {(() => {
             const logged = anaPlats.filter((p) => p.loggedIn || whoamiMap[p.platform]?.loggedIn);
-            if (anaPlats.length === 0) return <div className="dash-empty">加载中 / 需配置代理</div>;
+            if (anaPlats.length === 0) return <div className="dash-empty">{ui("加载中 / 需配置代理")}</div>;
             if (logged.length === 0) {
               return (
                 <div className="dash-empty" onClick={() => onNavigate('accounts')} style={{ cursor: 'pointer' }}>
-                  去账号页登录后，这里看各平台粉丝 / 获赞 / 关注、增长趋势与最新笔记 →
+                  {ui("去账号页登录后，这里看各平台粉丝 / 获赞 / 关注、增长趋势与最新笔记 →")}
                 </div>
               );
             }
             const d = anaSel ? anaData[anaSel] : undefined;
             const WIN: [typeof anaWin, string][] = [
-              ['last', '较上次'], ['day', '较昨日'], ['week', '较上周'], ['month', '较上月'], ['year', '较去年'],
+              ['last', ui("较上次")], ['day', ui("较昨日")], ['week', ui("较上周")], ['month', ui("较上月")], ['year', ui("较去年")],
             ];
             return (
               <>
                 <div className="ana-plats">
                   {logged.map((p) => (
                     <button key={p.platform} className={`chip ${anaSel === p.platform ? 'active' : ''}`}
-                      onClick={() => runAna(p.platform)}>{p.name}</button>
+                      onClick={() => runAna(p.platform)}>{ui(p.name)}</button>
                   ))}
                 </div>
-                {!d && <div className="dash-empty">点上方平台查看该账号数据</div>}
+                {!d && <div className="dash-empty">{ui("点上方平台查看该账号数据")}</div>}
                 {d === 'loading' && (
-                  <div className="loading" style={{ padding: '28px 0' }}><div className="spinner" />抓取中…正在校验登录态并读取平台数据</div>
+                  <div className="loading" style={{ padding: '28px 0' }}><div className="spinner" />{ui("抓取中…正在校验登录态并读取平台数据")}</div>
                 )}
                 {d === 'error' && (
-                  <div className="dash-empty" style={{ color: 'var(--red)' }}>{anaErrors[anaSel] || '抓取失败，请稍后重试'}；点平台重试</div>
+                  <div className="dash-empty" style={{ color: 'var(--red)' }}>{anaErrors[anaSel] || ui("抓取失败，请稍后重试")}{ui("；点平台重试")}</div>
                 )}
                 {d && d !== 'loading' && d !== 'error' && (!d.loggedIn ? (
                   <div className="dash-empty" onClick={() => onNavigate('accounts')} style={{ cursor: 'pointer' }}>
-                    该平台登录态已失效，去账号页重登 →
+                    {ui("该平台登录态已失效，去账号页重登 →")}
                   </div>
                 ) : (
                   <div className="ana-body">
@@ -284,7 +286,7 @@ export default function DashboardPage({ persona, onNavigate, onUseTopic }: Dashb
                     <div className="ana-col ana-col-main">
                       <div className="ana-id">{d.nickname ? `@${d.nickname}` : d.name}</div>
                       <div className="ana-overview">
-                        {([['粉丝', 'followers'], ['获赞', 'likes'], ['关注', 'following']] as const).map(([label, key]) => {
+                        {([[ui("粉丝"), 'followers'], [ui("获赞"), 'likes'], [ui("关注"), 'following']] as const).map(([label, key]) => {
                           const w = d.growth?.[anaWin] ?? null;
                           const g = w ? growthInfo(w[key as 'followers' | 'likes']) : null;
                           return (
@@ -305,16 +307,16 @@ export default function DashboardPage({ persona, onNavigate, onUseTopic }: Dashb
                       </div>
                       <div className="ana-wins-note">
                         {d.growth?.[anaWin]?.since_days != null
-                          ? `对比 ${d.growth[anaWin]!.since_days} 天前的快照`
-                          : '暂无该时段历史快照，多刷新几次即可积累对比'}
+                          ? ui("对比 {0} 天前的快照", d.growth[anaWin]!.since_days)
+                          : ui("暂无该时段历史快照，多刷新几次即可积累对比")}
                       </div>
                     </div>
 
                     {/* 近7日平台指标 + 环比 */}
                     <div className="ana-col ana-col-metrics">
-                      <div className="ana-sub">近 7 日 · 环比</div>
+                      <div className="ana-sub">{ui("近 7 日 · 环比")}</div>
                       {(d.metrics ?? []).length === 0 ? (
-                        <div className="dash-empty">该平台未提供近 7 日指标</div>
+                        <div className="dash-empty">{ui("该平台未提供近 7 日指标")}</div>
                       ) : (
                         <div className="ana-metrics">
                           {(d.metrics ?? []).map((m) => {
@@ -325,7 +327,7 @@ export default function DashboardPage({ persona, onNavigate, onUseTopic }: Dashb
                               <div key={m.label} className="ana-metric">
                                 <div className="ana-metric-val">{m.value}</div>
                                 <div className="ana-metric-label">{m.label}</div>
-                                {has && <div className="ana-metric-vs" style={{ color: up ? 'var(--trend-up)' : 'var(--trend-down)' }}>环比{vs}</div>}
+                                {has && <div className="ana-metric-vs" style={{ color: up ? 'var(--trend-up)' : 'var(--trend-down)' }}>{ui("环比")}{vs}</div>}
                               </div>
                             );
                           })}
@@ -335,9 +337,9 @@ export default function DashboardPage({ persona, onNavigate, onUseTopic }: Dashb
 
                     {/* 最新笔记（可点进原文） */}
                     <div className="ana-col ana-col-notes">
-                      <div className="ana-sub">最新笔记</div>
+                      <div className="ana-sub">{ui("最新笔记")}</div>
                       {(d.notes ?? []).length === 0 ? (
-                        <div className="dash-empty">该账号暂无可读取的已发布笔记</div>
+                        <div className="dash-empty">{ui("该账号暂无可读取的已发布笔记")}</div>
                       ) : (
                         <div className="ana-notes">
                           {(d.notes ?? []).slice(0, 6).map((n, i) => (
@@ -346,7 +348,7 @@ export default function DashboardPage({ persona, onNavigate, onUseTopic }: Dashb
                                 ? <img className="ana-note-cover" src={n.cover} alt="" referrerPolicy="no-referrer" />
                                 : <span className="ana-note-cover ana-note-cover-ph">📝</span>}
                               <span className="ana-note-main">
-                                <span className="ana-note-title">{n.title || '(无标题)'}</span>
+                                <span className="ana-note-title">{n.title || ui("(无标题)")}</span>
                                 {n.stat && <span className="ana-note-stat">{n.stat}</span>}
                               </span>
                               <span className="ana-note-go">↗</span>

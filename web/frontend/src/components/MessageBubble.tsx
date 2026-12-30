@@ -1,3 +1,4 @@
+import { ui } from '../lib/locale.ts';
 import { useMemo, useState } from 'react';
 import type { ChatMessage } from '../lib/store';
 import { renderMarkdown } from '../lib/sanitize';
@@ -31,11 +32,11 @@ function ActionBar({ actions }: { actions: BubbleActions }) {
   };
   return (
     <div className="msg-actions">
-      <button className="msg-action" onClick={copy} title="复制">
-        {copied ? <IconCheck size={14} /> : <IconCopy size={14} />}<span>{copied ? '已复制' : '复制'}</span>
+      <button className="msg-action" onClick={copy} title={ui("复制")}>
+        {copied ? <IconCheck size={14} /> : <IconCopy size={14} />}<span>{copied ? ui("已复制") : ui("复制")}</span>
       </button>
       {actions.onRetry && actions.canModify && (
-        <button className="msg-action" onClick={actions.onRetry} title="重新生成"><IconRetry size={14} /><span>重试</span></button>
+        <button className="msg-action" onClick={actions.onRetry} title={ui("重新生成")}><IconRetry size={14} /><span>{ui("重试")}</span></button>
       )}
     </div>
   );
@@ -68,14 +69,14 @@ export default function MessageBubble({ message, isStreaming, thinking, activity
               <div className="seed-card-header">
                 <span className="seed-card-badge">⤷</span>
                 <div>
-                  <div className="seed-card-title">旁路会话 · 交接上下文</div>
-                  <div className="seed-card-sub">来自主会话「{seed.mainTitle}」最近 {seed.turnsLabel} 轮</div>
+                  <div className="seed-card-title">{ui("旁路会话 · 交接上下文")}</div>
+                  <div className="seed-card-sub">{ui("来自主会话「")}{seed.mainTitle}{ui("」最近")} {seed.turnsLabel} {ui("轮")}</div>
                 </div>
               </div>
               <div className="seed-card-body">
                 {seed.items.map((t, idx) => (
                   <div key={idx} className="seed-card-turn">
-                    <span className={`seed-card-role ${t.role}`}>{t.role === 'user' ? '用户' : '助手'}</span>
+                    <span className={`seed-card-role ${t.role}`}>{t.role === 'user' ? ui("用户") : ui("助手")}</span>
                     <span className="seed-card-content">{t.content}</span>
                   </div>
                 ))}
@@ -115,13 +116,13 @@ export default function MessageBubble({ message, isStreaming, thinking, activity
       ) : null}
       {doneSteps && (
         <details className="thinking-block">
-          <summary>🧠 执行过程（{doneSteps.split('\n').length} 步）</summary>
+          <summary>{ui("🧠 执行过程（")}{doneSteps.split('\n').length} {ui("步）")}</summary>
           <div className="thinking-text">{doneSteps}</div>
         </details>
       )}
       {effThinking && (
         <details className="thinking-block" open={isStreaming && !message.content}>
-          <summary>💭 思考过程</summary>
+          <summary>{ui("💭 思考过程")}</summary>
           <div className="thinking-text">{effThinking}</div>
         </details>
       )}

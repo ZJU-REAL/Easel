@@ -1,3 +1,4 @@
+import { ui } from '../lib/locale.ts';
 import { useState, useRef, useEffect } from 'react';
 import type { ChatSession, StreamState } from '../lib/store';
 import { parseSeedMessage } from '../lib/side-session';
@@ -30,7 +31,7 @@ function buildBringBackDraft(side: ChatSession): string {
   const turns = side.messages.slice(1);
   if (!turns.length) return '';
   return turns
-    .map((m) => `${m.role === 'user' ? '用户' : '助手'}：${m.content.trim()}`)
+    .map((m) => `${m.role === 'user' ? ui("用户") : ui("助手")}：${m.content.trim()}`)
     .join('\n\n');
 }
 
@@ -97,10 +98,10 @@ export default function SideSessionPanel({
     return (
       <aside className="ssp" onClick={(e) => e.stopPropagation()}>
         <header className="ssp-head">
-          <span className="ssp-title"><IconSideSession size={14} className="ssp-title-icon" />旁路会话</span>
-          <button className="ssp-x" onClick={onClose} title="关闭">×</button>
+          <span className="ssp-title"><IconSideSession size={14} className="ssp-title-icon" />{ui("旁路会话")}</span>
+          <button className="ssp-x" onClick={onClose} title={ui("关闭")}>×</button>
         </header>
-        <div className="ssp-sub">{sideSessions.length ? `${sideSessions.length} 条 · 与主对话互不污染` : '与主对话互不污染的试错 / 探索对话'}</div>
+        <div className="ssp-sub">{sideSessions.length ? ui("{0} 条 · 与主对话互不污染", sideSessions.length) : ui("与主对话互不污染的试错 / 探索对话")}</div>
         <div className="ssp-list">
           {sideSessions.map((sd) => {
             const waiting = pendingQuestionCount(streams?.[sd.id]);
@@ -111,35 +112,35 @@ export default function SideSessionPanel({
                   <span className="ssp-item-body">
                     <span className="ssp-item-title">
                       {sd.title}
-                      {waiting > 0 && <span className="ssp-item-dot" title="有待回答的问题" />}
+                      {waiting > 0 && <span className="ssp-item-dot" title={ui("有待回答的问题")} />}
                     </span>
                     <span className="ssp-item-meta">
-                      {waiting > 0 ? `待答 ${waiting}` : sd.pendingTurnId ? '执行中' : sd.messages.length > 1 ? `${Math.ceil((sd.messages.length - 1) / 2)} 轮` : '尚未开局'}
+                      {waiting > 0 ? ui("待答 {0}", waiting) : sd.pendingTurnId ? ui("执行中") : sd.messages.length > 1 ? ui("{0} 轮", Math.ceil((sd.messages.length - 1) / 2)) : ui("尚未开局")}
                     </span>
                   </span>
                 </button>
-                <button className="ssp-item-x" onClick={() => onDeleteSide(sd.id)} title="删除">×</button>
+                <button className="ssp-item-x" onClick={() => onDeleteSide(sd.id)} title={ui("删除")}>×</button>
               </div>
             );
           })}
-          {!sideSessions.length && <div className="ssp-empty">还没有旁路会话。新建一个，携带主会话最近的上下文开局。</div>}
+          {!sideSessions.length && <div className="ssp-empty">{ui("还没有旁路会话。新建一个，携带主会话最近的上下文开局。")}</div>}
         </div>
         {!granOpen ? (
           <button className="ssp-new" onClick={() => setGranOpen(true)}>
-            <IconPlus size={13} /> 新建旁路会话
+            <IconPlus size={13} /> {ui("新建旁路会话")}
           </button>
         ) : (
           <div className="ssp-gran">
-            <div className="ssp-gran-label">携带「{mainSession.title}」最近：</div>
+            <div className="ssp-gran-label">{ui("携带「")}{mainSession.title}{ui("」最近：")}</div>
             <div className="ssp-gran-opts">
               {GRAN_OPTIONS.map((n) => (
                 <button key={String(n)} className="ssp-gran-opt"
                   onClick={() => { setGranOpen(false); onDerive(n); }}>
-                  {n === 'all' ? '全部轮次' : `${n} 轮`}
+                  {n === 'all' ? ui("全部轮次") : ui("{0} 轮", n)}
                 </button>
               ))}
             </div>
-            <button className="ssp-gran-cancel" onClick={() => setGranOpen(false)}>取消</button>
+            <button className="ssp-gran-cancel" onClick={() => setGranOpen(false)}>{ui("取消")}</button>
           </div>
         )}
       </aside>
@@ -159,30 +160,30 @@ export default function SideSessionPanel({
   return (
     <aside className="ssp" onClick={(e) => e.stopPropagation()}>
       <header className="ssp-head">
-        <button className="ssp-back" onClick={() => onSelectSide(null)} title="返回旁路会话列表"><IconArrowLeft size={15} /></button>
+        <button className="ssp-back" onClick={() => onSelectSide(null)} title={ui("返回旁路会话列表")}><IconArrowLeft size={15} /></button>
         <span className="ssp-title ssp-title-ellipsis" title={side.title}>
           <IconSideSession size={13} className="ssp-title-icon" />
           <span className="ssp-title-text">{side.title}</span>
         </span>
-        {side.persona && <span className="ssp-persona" title={`画像：${side.persona}`}>{side.persona}</span>}
+        {side.persona && <span className="ssp-persona" title={ui("画像：{0}", side.persona)}>{side.persona}</span>}
         <button className="ssp-bring-btn" onClick={openBringForm} disabled={side.messages.length <= 1}
-          title="把这段旁路对话的结论整理后带回主会话">带回主会话</button>
-        <button className="ssp-x" onClick={onClose} title="关闭">×</button>
+          title={ui("把这段旁路对话的结论整理后带回主会话")}>{ui("带回主会话")}</button>
+        <button className="ssp-x" onClick={onClose} title={ui("关闭")}>×</button>
       </header>
 
       {bringOpen && (
         <div className="ssp-bring">
-          <div className="ssp-bring-label">带回内容（可编辑，将随主会话下一次提问送达）：</div>
+          <div className="ssp-bring-label">{ui("带回内容（可编辑，将随主会话下一次提问送达）：")}</div>
           <textarea ref={draftRef} className="ssp-bring-text" value={draft}
             onChange={(e) => setDraft(e.target.value)} rows={6} />
           <div className="ssp-bring-bar">
-            <button className="ssp-bring-cancel" onClick={() => setBringOpen(false)}>不带回</button>
-            <button className="ssp-bring-ok" onClick={confirmBringBack} disabled={!draft.trim()}>带回主会话</button>
+            <button className="ssp-bring-cancel" onClick={() => setBringOpen(false)}>{ui("不带回")}</button>
+            <button className="ssp-bring-ok" onClick={confirmBringBack} disabled={!draft.trim()}>{ui("带回主会话")}</button>
           </div>
         </div>
       )}
       {!bringOpen && brought === side.id && (
-        <div className="ssp-brought-note">已加入待带入：主会话下一次提问会一并送达 ✓</div>
+        <div className="ssp-brought-note">{ui("已加入待带入：主会话下一次提问会一并送达 ✓")}</div>
       )}
 
       <div className="ssp-msgs">
@@ -191,8 +192,8 @@ export default function SideSessionPanel({
           if (i === 0 && seed) {
             return (
               <div key="seed" className="ssp-seed" title={side.messages[0].content}>
-                <span className="ssp-seed-tag">交接上下文</span>
-                来自「{seed.mainTitle}」最近 {seed.turnsLabel} 轮 · {seed.items.length} 条
+                <span className="ssp-seed-tag">{ui("交接上下文")}</span>
+                {ui("来自「")}{seed.mainTitle}{ui("」最近")} {seed.turnsLabel} {ui("轮 ·")} {seed.items.length} {ui("条")}
               </div>
             );
           }
@@ -230,7 +231,7 @@ export default function SideSessionPanel({
       <div className="ssp-input">
         <textarea
           className="ssp-text"
-          placeholder={isStreaming ? '生成中…' : '在旁路会话里继续对话…'}
+          placeholder={isStreaming ? ui("生成中…") : ui("在旁路会话里继续对话…")}
           value={input}
           rows={2}
           onChange={(e) => setInput(e.target.value)}
@@ -242,11 +243,11 @@ export default function SideSessionPanel({
           }}
         />
         <div className="ssp-input-bar">
-          <span className="ssp-hint">{isStreaming ? '生成中…' : 'Enter 发送'}</span>
+          <span className="ssp-hint">{isStreaming ? ui("生成中…") : ui("Enter 发送")}</span>
           {isStreaming ? (
-            <button className="ssp-send" onClick={() => onStop(side.id)} title="停止生成"><IconStop size={13} /></button>
+            <button className="ssp-send" onClick={() => onStop(side.id)} title={ui("停止生成")}><IconStop size={13} /></button>
           ) : (
-            <button className="ssp-send" onClick={handleSend} disabled={!input.trim()} title="发送"><IconArrowUp size={14} /></button>
+            <button className="ssp-send" onClick={handleSend} disabled={!input.trim()} title={ui("发送")}><IconArrowUp size={14} /></button>
           )}
         </div>
       </div>

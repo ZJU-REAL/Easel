@@ -1,3 +1,5 @@
+import LanguageButton from './LanguageButton';
+import { ui } from '../lib/locale.ts';
 import { useEffect, useState } from 'react';
 import type { ChatSession } from '../lib/store';
 import type { ComponentType } from 'react';
@@ -29,12 +31,12 @@ interface SidebarProps {
 
 // 主导航（精简）；热点雷达/选题库/内容日历/发布中心 收进「工作台」，不占侧栏
 const NAV: { page: Page; Icon: ComponentType<{ size?: number }>; label: string }[] = [
-  { page: 'dashboard', Icon: IconDashboard, label: '工作台' },
-  { page: 'chat', Icon: IconChat, label: '对话' },
-  { page: 'skills', Icon: IconSkills, label: '技能库' },
-  { page: 'outputs', Icon: IconOutputs, label: '内容库' },
-  { page: 'accounts', Icon: IconAccounts, label: '账号' },
-  { page: 'profile', Icon: IconProfile, label: '画像' },
+  { page: 'dashboard', Icon: IconDashboard, label: ui("工作台") },
+  { page: 'chat', Icon: IconChat, label: ui("对话") },
+  { page: 'skills', Icon: IconSkills, label: ui("技能库") },
+  { page: 'outputs', Icon: IconOutputs, label: ui("内容库") },
+  { page: 'accounts', Icon: IconAccounts, label: ui("账号") },
+  { page: 'profile', Icon: IconProfile, label: ui("画像") },
 ];
 
 export default function Sidebar({
@@ -105,7 +107,7 @@ export default function Sidebar({
     // 血缘提示：旁路会话 tooltip 指向父会话标题（父已删除则降级提示，不崩溃）
     const parent = s.parentSessionId ? sessions.find((p) => p.id === s.parentSessionId) : undefined;
     const derivedTip = s.parentSessionId
-      ? (parent ? `派生自「${parent.title}」` : '所属主会话已删除')
+      ? (parent ? ui("派生自「{0}」", parent.title) : ui("所属主会话已删除"))
       : undefined;
     const kids = depth === 0 ? childrenOf(s.id) : [];
     const expanded = expandedIds.has(s.id);
@@ -122,7 +124,7 @@ export default function Sidebar({
         {depth === 0 && kids.length > 0 ? (
           <button className={`session-toggle ${expanded ? 'open' : ''}`}
             onClick={(e) => { e.stopPropagation(); toggleExpand(s.id); }}
-            title={expanded ? '收起旁路会话' : `展开 ${kids.length} 条旁路会话`}>
+            title={expanded ? ui("收起旁路会话") : ui("展开 {0} 条旁路会话", kids.length)}>
             <IconChevron size={12} />
           </button>
         ) : (
@@ -132,16 +134,16 @@ export default function Sidebar({
         )}
         <span className="session-item-title" title={derivedTip || displayTitle}>{displayTitle}</span>
         {depth === 0 && kids.length > 0 && (
-          <span className="session-side-count" title={`${kids.length} 条旁路会话`}>{kids.length}</span>
+          <span className="session-side-count" title={ui("{0} 条旁路会话", kids.length)}>{kids.length}</span>
         )}
         <div className="session-actions">
-          <button className="session-act" title="重命名"
+          <button className="session-act" title={ui("重命名")}
             onClick={(e) => { e.stopPropagation(); startRename(s); }}><IconEdit size={14} /></button>
-          <button className="session-act" title={isArchived ? '取消归档' : '归档'}
+          <button className="session-act" title={isArchived ? ui("取消归档") : ui("归档")}
             onClick={(e) => { e.stopPropagation(); onSessionArchive(s.id, !isArchived); }}>
             {isArchived ? <IconUnarchive size={14} /> : <IconArchive size={14} />}
           </button>
-          <button className="session-act danger" title="删除"
+          <button className="session-act danger" title={ui("删除")}
             onClick={(e) => { e.stopPropagation(); onSessionDelete(s.id); }}><IconTrash size={14} /></button>
         </div>
       </div>
@@ -165,6 +167,7 @@ export default function Sidebar({
         <div className="sidebar-logo">
           <img className="sidebar-logo-icon" src="./static/easel-icon-transparent.png" alt="" />
           <h1>Easel</h1>
+          <LanguageButton />
           <ThemeToggle />
         </div>
       </div>
@@ -184,9 +187,9 @@ export default function Sidebar({
 
       <div className="sidebar-section">
         <div className="sidebar-section-header">
-          <span className="sidebar-section-title">对话</span>
-          <button className="new-chat-btn" onClick={onNewChat} title="新建对话">
-            <IconNewChat size={13} /> 新对话
+          <span className="sidebar-section-title">{ui("对话")}</span>
+          <button className="new-chat-btn" onClick={onNewChat} title={ui("新建对话")}>
+            <IconNewChat size={13} /> {ui("新对话")}
           </button>
         </div>
         {mains.map((s) => renderItem(s, false))}
@@ -196,7 +199,7 @@ export default function Sidebar({
           <>
             <div className="archived-header" onClick={() => setShowArchived((v) => !v)}>
               <span className={`archived-chevron ${showArchived ? 'open' : ''}`}><IconChevron size={12} /></span>
-              已归档 · {archived.length}
+              {ui("已归档 ·")} {archived.length}
             </div>
             {showArchived && archived.map((s) => renderItem(s, true))}
           </>
@@ -208,12 +211,12 @@ export default function Sidebar({
       <div className="sidebar-status">
         <span className={`status-dot ${gatewayStatus === 'connected' ? '' : 'offline'}`} />
         <span className="sidebar-status-text">{gatewayStatus === 'connected'
-          ? (apiDirect ? '文字对话' : '创作助手')
+          ? (apiDirect ? ui("文字对话") : ui("创作助手"))
           : gatewayStatus === 'disconnected'
-            ? '请检查设置'
-            : '加载中…'}</span>
-        <button className="settings-gear" onClick={onOpenSettings} title="设置（模型 · 环境 · 更多）">
-          <IconGear size={13} /> 设置
+            ? ui("请检查设置")
+            : ui("加载中…")}</span>
+        <button className="settings-gear" onClick={onOpenSettings} title={ui("设置（模型 · 环境 · 更多）")}>
+          <IconGear size={13} /> {ui("设置")}
         </button>
       </div>
     </div>

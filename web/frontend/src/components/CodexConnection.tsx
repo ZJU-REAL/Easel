@@ -1,3 +1,4 @@
+import { ui, locale } from '../lib/locale.ts';
 import { useEffect, useRef, useState } from 'react';
 import { fetchCodexStatus, probeCodex } from '../lib/api';
 import type { CodexStatus } from '../lib/api';
@@ -37,42 +38,41 @@ export default function CodexConnection({ model, effort, disabled }: {
     try {
       const value = await probeCodex(model, effort);
       if (current === sequence.current) {
-        setResult(value.ok ? `连接成功：${value.model} · ${((value.elapsedMs || 0) / 1000).toFixed(1)} 秒`
-          : value.error?.message || '连接测试失败，请检查 Codex 配置。');
+        setResult(value.ok ? ui("连接成功：{0} · {1} 秒", value.model, ((value.elapsedMs || 0) / 1000).toFixed(1))
+          : value.error?.message || ui("连接测试失败，请检查 Codex 配置。"));
         setRefresh(previous => previous + 1);
       }
     } catch (error) {
-      if (current === sequence.current) setResult(`测试失败：${error instanceof Error ? error.message : String(error)}`);
+      if (current === sequence.current) setResult(ui("测试失败：{0}", error instanceof Error ? error.message : String(error)));
     } finally {
       setTesting(false);
     }
   };
-  const label = status?.state === 'authenticated' ? `已登录（${status.authType || '原生账号'}）`
-    : status?.state === 'external' ? '使用原生自定义供应商，请测试连接'
-    : status?.state === 'unauthenticated' ? '尚未登录，点击下方按钮连接你的账号'
-    : '登录状态暂未确认';
+  const label = status?.state === 'authenticated' ? ui("已登录（{0}）", status.authType || ui("原生账号"))
+    : status?.state === 'external' ? ui("使用原生自定义供应商，请测试连接")
+    : status?.state === 'unauthenticated' ? ui("尚未登录，点击下方按钮连接你的账号")
+    : ui("登录状态暂未确认");
   return <div className="settings-field">
-    <span className="settings-field-label">Codex 连接</span>
+    <span className="settings-field-label">{ui("Codex 连接")}</span>
     <div className="settings-field-body">
-      <p className="desc" role="status">{reading ? '读取登录与额度状态…' : label}</p>
+      <p className="desc" role="status">{reading ? ui("读取登录与额度状态…") : label}</p>
       <CodexLogin disabled={disabled || testing} authenticated={status?.state === 'authenticated'}
         onConnected={() => { setResult(''); setRefresh(previous => previous + 1); }} />
       {status?.windows.map((window, index) => <p className="desc" key={`${window.window}-${index}`}>
-        {window.windowDurationMins ? `${window.windowDurationMins % 1440 === 0
-          ? `${window.windowDurationMins / 1440} 天` : window.windowDurationMins % 60 === 0
-            ? `${window.windowDurationMins / 60} 小时` : `${window.windowDurationMins} 分钟`}窗口` : `额度窗口 ${index + 1}`}：
-        已使用 {window.usedPercent}%
-        {window.resetsAt ? ` · 重置于 ${new Date(window.resetsAt * 1000).toLocaleString()}` : ''}
+        {window.windowDurationMins ? ui("{0}窗口", window.windowDurationMins % 1440 === 0
+          ? ui("{0} 天", window.windowDurationMins / 1440) : window.windowDurationMins % 60 === 0
+            ? ui("{0} 小时", window.windowDurationMins / 60) : ui("{0} 分钟", window.windowDurationMins)) : ui("额度窗口 {0}", index + 1)}{ui("：\n        已使用")} {window.usedPercent}%
+        {window.resetsAt ? ui(" · 重置于 {0}", new Date(window.resetsAt * 1000).toLocaleString(locale)) : ''}
       </p>)}
-      {!reading && status && !status.windows.length && <p className="desc">{status.quotaNote || '未提供额度窗口；不代表额度为零。'}</p>}
+      {!reading && status && !status.windows.length && <p className="desc">{status.quotaNote || ui("未提供额度窗口；不代表额度为零。")}</p>}
       {(statusError || status?.error) && <p className="desc" role="status">{statusError || status?.error?.message}</p>}
       <div className="settings-native-models">
         <button className="btn btn-sm" disabled={disabled || reading || testing}
-          onClick={() => setRefresh(previous => previous + 1)}>刷新状态</button>
+          onClick={() => setRefresh(previous => previous + 1)}>{ui("刷新状态")}</button>
         <button className="btn btn-sm" disabled={disabled || testing}
-          onClick={() => void test()}>{testing ? '测试连接中…' : '测试连接'}</button>
+          onClick={() => void test()}>{testing ? ui("测试连接中…") : ui("测试连接")}</button>
       </div>
-      <p className="desc">测试使用当前选择的模型和推理强度，发起一次简短请求，会消耗少量用量；不保存设置或创建 Easel 对话。</p>
+      <p className="desc">{ui("测试使用当前选择的模型和推理强度，发起一次简短请求，会消耗少量用量；不保存设置或创建 Easel 对话。")}</p>
       {result && <p className="desc" role="status">{result}</p>}
     </div>
   </div>;

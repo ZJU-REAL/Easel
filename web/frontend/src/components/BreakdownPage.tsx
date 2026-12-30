@@ -1,3 +1,4 @@
+import { ui } from '../lib/locale.ts';
 import { useState } from 'react';
 import { runAgent, createIdea } from '../lib/api';
 import { renderMarkdown } from '../lib/sanitize';
@@ -29,15 +30,15 @@ export default function BreakdownPage({ persona }: BreakdownPageProps) {
       const res = await runAgent(prompt, persona);
       setResult(res.response);
     } catch (e) {
-      setResult(e instanceof Error ? e.message : '拆解失败，请重试');
+      setResult(e instanceof Error ? e.message : ui("拆解失败，请重试"));
     } finally { setLoading(false); }
   };
 
   const saveToIdeas = async () => {
     if (!result) return;
     const firstLine = input.trim().split('\n')[0].slice(0, 24);
-    await createIdea({ title: `拆解模板：${firstLine}`, note: result, source: '爆款拆解', status: 'pending' });
-    setToast('已存入选题库');
+    await createIdea({ title: ui("拆解模板：{0}", firstLine), note: result, source: ui("爆款拆解"), status: 'pending' });
+    setToast(ui("已存入选题库"));
     setTimeout(() => setToast(''), 2200);
   };
 
@@ -45,27 +46,27 @@ export default function BreakdownPage({ persona }: BreakdownPageProps) {
     <div className="page-scroll breakdown-page">
       <div className="page-head">
         <div>
-          <h1 className="page-title"><IconFire size={21} /> 爆款拆解</h1>
-          <p className="page-subtitle">贴一条对标/爆款内容，AI 拆出钩子、结构、火的原因，并给你可复制的模板与选题。</p>
+          <h1 className="page-title"><IconFire size={21} /> {ui("爆款拆解")}</h1>
+          <p className="page-subtitle">{ui("贴一条对标/爆款内容，AI 拆出钩子、结构、火的原因，并给你可复制的模板与选题。")}</p>
         </div>
       </div>
 
       <div className="breakdown-body">
         <textarea className="field" style={{ minHeight: 160 }} value={input}
-          placeholder="把对标账号的爆款文案 / 你收藏的内容粘贴进来…"
+          placeholder={ui("把对标账号的爆款文案 / 你收藏的内容粘贴进来…")}
           onChange={(e) => setInput(e.target.value)} />
         <div style={{ marginTop: 12, display: 'flex', gap: 8 }}>
           <button className="btn btn-primary" disabled={loading || !input.trim()} onClick={run}>
-            <IconSkills size={15} /> {loading ? '拆解中…' : '开始拆解'}
+            <IconSkills size={15} /> {loading ? ui("拆解中…") : ui("开始拆解")}
           </button>
-          {result && <button className="btn" onClick={saveToIdeas}><IconIdea size={14} /> 存入选题库</button>}
-          {result && <button className="btn btn-ghost" onClick={() => { setResult(''); setInput(''); }}>清空</button>}
+          {result && <button className="btn" onClick={saveToIdeas}><IconIdea size={14} /> {ui("存入选题库")}</button>}
+          {result && <button className="btn btn-ghost" onClick={() => { setResult(''); setInput(''); }}>{ui("清空")}</button>}
         </div>
 
-        {loading && <div className="loading" style={{ padding: 40 }}><div className="spinner" />AI 正在拆解…</div>}
+        {loading && <div className="loading" style={{ padding: 40 }}><div className="spinner" />{ui("AI 正在拆解…")}</div>}
         {result && !loading && (
           <div className="panel" style={{ marginTop: 18 }}>
-            <div className="panel-title"><IconFire size={14} /> 拆解结果</div>
+            <div className="panel-title"><IconFire size={14} /> {ui("拆解结果")}</div>
             <div className="skill-body-md" dangerouslySetInnerHTML={{ __html: renderMarkdown(result) }} />
           </div>
         )}
