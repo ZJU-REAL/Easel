@@ -215,6 +215,15 @@ installation without touching `~/.openclaw/`; Easel uses its isolated `~/.opencl
 
 Choose **English** in the sidebar, welcome dialog or Settings. Save any edits first because switching languages reloads the page. Choose **中文** to switch back. Chinese is the default. The browser remembers your choice locally. With storage blocked, the current URL keeps the language. This setting leaves your prompts, posts, feed items and skill instructions unchanged.
 
+<details>
+<summary>English dashboard and settings with sample data</summary>
+
+![Dashboard with a trend collection error and empty content lists](assets/readme/features/dashboard-en.png)
+
+![Settings showing chat-only mode and the language button](assets/readme/features/settings-en.png)
+
+</details>
+
 **Configure your model API key in the browser — the installer no longer asks for it in the terminal.**
 After installing, run `easel web`; on first open it takes you straight to *Settings → Model config*.
 Enter your key and save, and Easel writes the OpenClaw configuration and restarts the gateway for you
