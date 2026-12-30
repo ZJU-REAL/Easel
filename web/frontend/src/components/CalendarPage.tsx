@@ -1,21 +1,22 @@
+import { ui, locale } from '../lib/locale.ts';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { fetchSchedule, createSchedule, updateSchedule, deleteSchedule, fetchScheduleContext } from '../lib/api';
 import type { ScheduleItem, ScheduleInput, ScheduleContext } from '../lib/api';
 import { IconCalendar, IconTrash, IconChevron } from './icons';
 
 const STATUS_META: Record<string, { label: string; color: string }> = {
-  idea: { label: '选题', color: 'var(--text-tertiary)' },
-  draft: { label: '草稿', color: 'var(--layer-plan)' },
-  scheduled: { label: '待发', color: 'var(--layer-attribute)' },
-  published: { label: '已发', color: 'var(--layer-publish)' },
+  idea: { label: ui("选题"), color: 'var(--text-tertiary)' },
+  draft: { label: ui("草稿"), color: 'var(--layer-plan)' },
+  scheduled: { label: ui("待发"), color: 'var(--layer-attribute)' },
+  published: { label: ui("已发"), color: 'var(--layer-publish)' },
 };
 const EVENT_COLOR = 'var(--layer-discover)';
 const EVENT_TYPES = ['节日', '电商', '平台活动', '行业'];
 const SOURCE_LABEL: Record<string, string> = {
-  chat: '对话页', 'publish-page': '发布页', manual: '手动', scheduler: '排期',
+  chat: ui("对话页"), 'publish-page': ui("发布页"), manual: ui("手动"), scheduler: ui("排期"),
 };
 const PLATFORMS = ['小红书', '抖音', 'B站', '微信视频号', '快手', '公众号', '微博', '知乎', '今日头条'];
-const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
+const WEEKDAYS = [ui("一"), ui("二"), ui("三"), ui("四"), ui("五"), ui("六"), ui("日")];
 type Filter = 'all' | 'content' | 'event';
 
 function ymd(d: Date): string {
@@ -96,7 +97,7 @@ export default function CalendarPage() {
         style={{ ['--ev' as string]: STATUS_META[it.status]?.color || 'var(--text-tertiary)' }}
         onClick={(e) => { e.stopPropagation(); openEdit(it); }}>
         <span className="cal-event-dot" />
-        <span className="cal-event-title">{it.platform ? `[${it.platform}] ` : ''}{it.title}</span>
+        <span className="cal-event-title">{it.platform ? `[${ui(it.platform)}] ` : ''}{it.title}</span>
         {it.status === 'published' && it.source && SOURCE_LABEL[it.source]
           && <span className="cal-src">{SOURCE_LABEL[it.source]}</span>}
       </div>
@@ -118,7 +119,7 @@ export default function CalendarPage() {
     try { await deleteSchedule(editing.id); close(); load(); } finally { setSaving(false); }
   };
 
-  const monthLabel = `${cursor.getFullYear()} 年 ${cursor.getMonth() + 1} 月`;
+  const monthLabel = cursor.toLocaleDateString(locale, { month: 'long', year: 'numeric' });
   const shift = (n: number) => setCursor((c) => new Date(c.getFullYear(), c.getMonth() + n, 1));
   const todayStr = ymd(today);
   const isEvent = form?.kind === 'event';
@@ -128,12 +129,12 @@ export default function CalendarPage() {
     <div className="page-scroll calendar-page">
       <div className="page-head">
         <div>
-          <h1 className="page-title"><IconCalendar size={21} /> 内容日历</h1>
-          <p className="page-subtitle">每天各平台发什么一目了然——发布自动落库，可记录排期与平台活动。</p>
+          <h1 className="page-title"><IconCalendar size={21} /> {ui("内容日历")}</h1>
+          <p className="page-subtitle">{ui("每天各平台发什么一目了然——发布自动落库，可记录排期与平台活动。")}</p>
         </div>
         <div className="cal-nav">
           <button className="btn btn-sm" onClick={() => shift(-1)}><span style={{ transform: 'rotate(180deg)', display: 'inline-flex' }}><IconChevron size={14} /></span></button>
-          <button className="btn btn-sm" onClick={() => setCursor(new Date(today.getFullYear(), today.getMonth(), 1))}>本月</button>
+          <button className="btn btn-sm" onClick={() => setCursor(new Date(today.getFullYear(), today.getMonth(), 1))}>{ui("本月")}</button>
           <span className="cal-month">{monthLabel}</span>
           <button className="btn btn-sm" onClick={() => shift(1)}><IconChevron size={14} /></button>
         </div>
@@ -142,7 +143,7 @@ export default function CalendarPage() {
       {showSuggest && suggestions.length > 0 && (
         <div className="cal-suggest">
           <div className="cal-suggest-head">
-            <span>📅 日历建议（近 {ctx?.window_days ?? 14} 天）</span>
+            <span>{ui("📅 日历建议（近")} {ctx?.window_days ?? 14} {ui("天）")}</span>
             <button className="icon-btn" onClick={() => setShowSuggest(false)}>×</button>
           </div>
           <ul>{suggestions.map((s, i) => <li key={i}>{s}</li>)}</ul>
@@ -156,19 +157,19 @@ export default function CalendarPage() {
           </span>
         ))}
         <span className="cal-legend-item">
-          <span className="cal-legend-swatch sq" style={{ ['--sw' as string]: EVENT_COLOR }} />平台活动
+          <span className="cal-legend-swatch sq" style={{ ['--sw' as string]: EVENT_COLOR }} />{ui("平台活动")}
         </span>
         <span className="cal-legend-filter">
           {(['all', 'content', 'event'] as Filter[]).map((f) => (
             <button key={f} className={`chip ${filter === f ? 'active' : ''}`} onClick={() => setFilter(f)}>
-              {f === 'all' ? '全部' : f === 'content' ? '内容' : '活动'}
+              {f === 'all' ? ui("全部") : f === 'content' ? ui("内容") : ui("活动")}
             </button>
           ))}
         </span>
       </div>
 
       <div className="cal-grid-head">
-        {WEEKDAYS.map((w) => <div key={w} className="cal-wd">周{w}</div>)}
+        {WEEKDAYS.map((w) => <div key={w} className="cal-wd">{locale === 'en' ? w : '周' + w}</div>)}
       </div>
       <div className="cal-grid">
         {cells.map((d, i) => {
@@ -186,7 +187,7 @@ export default function CalendarPage() {
                 {shown.map(renderChip)}
                 {hidden > 0 && (
                   <button className="cal-more" onClick={(e) => { e.stopPropagation(); setDayView(ds); }}>
-                    +{hidden} 更多
+                    +{hidden} {ui("更多")}
                   </button>
                 )}
               </div>
@@ -202,14 +203,14 @@ export default function CalendarPage() {
           <div className="overlay" onClick={() => setDayView(null)}>
             <div className="modal" style={{ width: 420, maxWidth: '100%' }} onClick={(e) => e.stopPropagation()}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                <h3 style={{ margin: 0 }}>{dayView}（{list.length} 项）</h3>
+                <h3 style={{ margin: 0 }}>{dayView}（{list.length} {ui("项）")}</h3>
                 <button className="icon-btn" onClick={() => setDayView(null)}>×</button>
               </div>
               <div className="cal-dayview-list">
                 {list.map(renderChip)}
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
-                <button className="btn btn-sm btn-primary" onClick={() => openNew(dayView)}>+ 新增</button>
+                <button className="btn btn-sm btn-primary" onClick={() => openNew(dayView)}>{ui("+ 新增")}</button>
               </div>
             </div>
           </div>
@@ -220,34 +221,34 @@ export default function CalendarPage() {
         <div className="overlay" onClick={close}>
           <div className="modal" style={{ width: 440, maxWidth: '100%' }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-              <h3 style={{ margin: 0 }}>{editing ? '编辑' : '新增'}{isEvent ? '平台活动' : '排期'}</h3>
+              <h3 style={{ margin: 0 }}>{editing ? ui("编辑") : ui("新增")}{isEvent ? ui("平台活动") : ui("排期")}</h3>
               <button className="icon-btn" onClick={close}>×</button>
             </div>
-            <label className="field-label">类型</label>
+            <label className="field-label">{ui("类型")}</label>
             <div style={{ display: 'flex', gap: 7 }}>
               <button className={`chip ${!isEvent ? 'active' : ''}`}
-                onClick={() => setForm({ ...form, kind: 'content' })}>内容 / 发布</button>
+                onClick={() => setForm({ ...form, kind: 'content' })}>{ui("内容 / 发布")}</button>
               <button className={`chip ${isEvent ? 'active' : ''}`}
-                onClick={() => setForm({ ...form, kind: 'event', status: 'idea' })}>平台活动</button>
+                onClick={() => setForm({ ...form, kind: 'event', status: 'idea' })}>{ui("平台活动")}</button>
             </div>
-            <label className="field-label">标题 *</label>
-            <input className="field" value={form.title} autoFocus placeholder={isEvent ? '活动/节点名称' : '要发什么内容'}
+            <label className="field-label">{ui("标题 *")}</label>
+            <input className="field" value={form.title} autoFocus placeholder={isEvent ? ui("活动/节点名称") : ui("要发什么内容")}
               onChange={(e) => setForm({ ...form, title: e.target.value })} />
             <div style={{ display: 'flex', gap: 10 }}>
               <div style={{ flex: 1 }}>
-                <label className="field-label">{isEvent ? '开始日期 *' : '日期 *'}</label>
+                <label className="field-label">{isEvent ? ui("开始日期 *") : ui("日期 *")}</label>
                 <input className="field" type="date" value={form.date}
                   onChange={(e) => setForm({ ...form, date: e.target.value })} />
               </div>
               {isEvent ? (
                 <div style={{ flex: 1 }}>
-                  <label className="field-label">结束日期</label>
+                  <label className="field-label">{ui("结束日期")}</label>
                   <input className="field" type="date" value={form.end_date || ''}
                     onChange={(e) => setForm({ ...form, end_date: e.target.value })} />
                 </div>
               ) : (
                 <div style={{ width: 120 }}>
-                  <label className="field-label">时间</label>
+                  <label className="field-label">{ui("时间")}</label>
                   <input className="field" type="time" value={form.time}
                     onChange={(e) => setForm({ ...form, time: e.target.value })} />
                 </div>
@@ -255,31 +256,31 @@ export default function CalendarPage() {
             </div>
             {isEvent ? (
               <>
-                <label className="field-label">活动类型</label>
+                <label className="field-label">{ui("活动类型")}</label>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
                   {EVENT_TYPES.map((t) => (
                     <button key={t} className={`chip ${form.event_type === t ? 'active' : ''}`}
-                      onClick={() => setForm({ ...form, event_type: form.event_type === t ? '' : t })}>{t}</button>
+                      onClick={() => setForm({ ...form, event_type: form.event_type === t ? '' : t })}>{ui(t)}</button>
                   ))}
                 </div>
-                <label className="field-label">关联平台（可选）</label>
+                <label className="field-label">{ui("关联平台（可选）")}</label>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
                   {PLATFORMS.map((p) => (
                     <button key={p} className={`chip ${form.platform === p ? 'active' : ''}`}
-                      onClick={() => setForm({ ...form, platform: form.platform === p ? '' : p })}>{p}</button>
+                      onClick={() => setForm({ ...form, platform: form.platform === p ? '' : p })}>{ui(p)}</button>
                   ))}
                 </div>
               </>
             ) : (
               <>
-                <label className="field-label">平台</label>
+                <label className="field-label">{ui("平台")}</label>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
                   {PLATFORMS.map((p) => (
                     <button key={p} className={`chip ${form.platform === p ? 'active' : ''}`}
-                      onClick={() => setForm({ ...form, platform: form.platform === p ? '' : p })}>{p}</button>
+                      onClick={() => setForm({ ...form, platform: form.platform === p ? '' : p })}>{ui(p)}</button>
                   ))}
                 </div>
-                <label className="field-label">状态</label>
+                <label className="field-label">{ui("状态")}</label>
                 <div style={{ display: 'flex', gap: 7 }}>
                   {Object.entries(STATUS_META).map(([k, m]) => (
                     <button key={k} className={`chip ${form.status === k ? 'active' : ''}`}
@@ -288,17 +289,17 @@ export default function CalendarPage() {
                 </div>
               </>
             )}
-            <label className="field-label">备注</label>
+            <label className="field-label">{ui("备注")}</label>
             <textarea className="field" style={{ minHeight: 60 }} value={form.note}
               onChange={(e) => setForm({ ...form, note: e.target.value })} />
             <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 18 }}>
               {editing
-                ? <button className="btn btn-sm btn-danger" onClick={remove} disabled={saving}><IconTrash size={13} /> 删除</button>
+                ? <button className="btn btn-sm btn-danger" onClick={remove} disabled={saving}><IconTrash size={13} /> {ui("删除")}</button>
                 : <span />}
               <div style={{ display: 'flex', gap: 8 }}>
-                <button className="btn btn-sm" onClick={close}>取消</button>
+                <button className="btn btn-sm" onClick={close}>{ui("取消")}</button>
                 <button className="btn btn-sm btn-primary" onClick={save} disabled={saving || !form.title.trim() || !form.date}>
-                  {saving ? '保存中…' : '保存'}
+                  {saving ? ui("保存中…") : ui("保存")}
                 </button>
               </div>
             </div>

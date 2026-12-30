@@ -1,3 +1,4 @@
+import { ui } from '../lib/locale.ts';
 import { useState, useRef, useEffect } from 'react';
 import MessageBubble from './MessageBubble';
 import QuestionCards from './QuestionCards';
@@ -33,16 +34,16 @@ interface ChatPageProps {
 
 // 空态推荐（贴合 Easel 社媒创作场景）
 const SUGGESTIONS = [
-  { icon: '🔥', title: '蹭个热点', prompt: '看看现在微博和抖音有什么热搜，挑几个适合我做二创的选题' },
-  { icon: '✍️', title: '写小红书文案', prompt: '帮我写一条小红书种草文案，主题先问我' },
-  { icon: '🎴', title: '做金句卡片', prompt: '把一句走心的话做成一张适合发朋友圈的金句卡片' },
-  { icon: '🎬', title: '口播脚本', prompt: '帮我写一条 60 秒的口播短视频脚本，主题先问我' },
+  { icon: '🔥', title: ui("蹭个热点"), prompt: '看看现在微博和抖音有什么热搜，挑几个适合我做二创的选题' },
+  { icon: '✍️', title: ui("写小红书文案"), prompt: '帮我写一条小红书种草文案，主题先问我' },
+  { icon: '🎴', title: ui("做金句卡片"), prompt: '把一句走心的话做成一张适合发朋友圈的金句卡片' },
+  { icon: '🎬', title: ui("口播脚本"), prompt: '帮我写一条 60 秒的口播短视频脚本，主题先问我' },
 ];
 
 function greeting(): string {
   const h = new Date().getHours();
-  const g = h < 6 ? '夜深了' : h < 12 ? '上午好' : h < 14 ? '中午好' : h < 18 ? '下午好' : '晚上好';
-  return `${g}，想创作点什么？`;
+  const g = h < 6 ? ui("夜深了") : h < 12 ? ui("上午好") : h < 14 ? ui("中午好") : h < 18 ? ui("下午好") : ui("晚上好");
+  return ui("{0}，想创作点什么？", g);
 }
 
 /**
@@ -51,7 +52,7 @@ function greeting(): string {
  * 随用户提问自动带入时气泡是用户原话 → 折叠展开，让用户能读到带回了什么。
  */
 function InjectedNote({ message, sources }: { message: ChatMessage; sources: InjectedSource[] }) {
-  const label = `⤷ 已带入旁路结论：${sources.map((src) => `「${src.sideTitle}」`).join('、')}`;
+  const label = ui("⤷ 已带入旁路结论：{0}", sources.map((src) => `「${src.sideTitle}」`).join('、'));
   const hidden = sources.filter(
     (src): src is InjectedSource & { text: string } =>
       !!src.text && !message.content.includes(src.text),
@@ -109,7 +110,7 @@ export default function ChatPage({ apiDirect, session, stream, onSend, onStop, o
         const saved = await adoptOversize(big, session.id);
         setAttachments((a) => [...a, ...saved]);
       } catch (err) {
-        alert((err as Error).message || '超限文件处理失败');
+        alert((err as Error).message || ui("超限文件处理失败"));
       } finally {
         setUploading(false);
       }
@@ -120,7 +121,7 @@ export default function ChatPage({ apiDirect, session, stream, onSend, onStop, o
       const saved = await uploadFiles(small, session.id);
       setAttachments((a) => [...a, ...saved]);
     } catch (err) {
-      alert((err as Error).message || '上传失败');
+      alert((err as Error).message || ui("上传失败"));
     } finally {
       setUploading(false);
     }
@@ -175,18 +176,18 @@ export default function ChatPage({ apiDirect, session, stream, onSend, onStop, o
           {attachments.map((a) => (
             <span key={a.path} className="attach-chip" title={a.path}>
               <IconFile size={12} /> <span className="attach-name">{a.name}</span>
-              <button className="attach-x" onClick={() => removeAttachment(a.path)} title="移除">×</button>
+              <button className="attach-x" onClick={() => removeAttachment(a.path)} title={ui("移除")}>×</button>
             </span>
           ))}
         </div>
       )}
       <div className="composer-top">
-        {apiDirect ? <span className="composer-hint">API 直连 · 文字与附件分析</span>
+        {apiDirect ? <span className="composer-hint">{ui("API 直连 · 文字与附件分析")}</span>
           : <BrushEntry onPick={(t) => { setInput(t); requestAnimationFrame(() => textareaRef.current?.focus()); }} />}
         <textarea
           ref={textareaRef}
           className="chat-input"
-          placeholder={dragOver ? '松手上传素材…' : hero ? '把你的想法告诉我，选题 / 文案 / 卡片 / 视频 / 发布都行…（可拖入图片/文档当素材）' : '发消息…（Enter 发送，Shift+Enter 换行，可拖入/粘贴素材）'}
+          placeholder={dragOver ? ui("松手上传素材…") : hero ? ui("把你的想法告诉我，选题 / 文案 / 卡片 / 视频 / 发布都行…（可拖入图片/文档当素材）") : ui("发消息…（Enter 发送，Shift+Enter 换行，可拖入/粘贴素材）")}
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onCompositionStart={() => { isComposingRef.current = true; }}
@@ -202,14 +203,14 @@ export default function ChatPage({ apiDirect, session, stream, onSend, onStop, o
         onChange={(e) => { if (e.target.files) doUpload(e.target.files); e.target.value = ''; }} />
       <div className="composer-bar">
         <button className="composer-attach-btn" onClick={() => fileInputRef.current?.click()}
-          disabled={isStreaming || uploading} title={`添加素材（图片/文档）；超过 ${maxMb}MB 的大文件将自动存为本地素材（不走上传）`}>
-          <IconPlus size={15} /> {uploading ? '上传中…' : '素材'}
+          disabled={isStreaming || uploading} title={ui("添加素材（图片/文档）；超过 {0}MB 的大文件将自动存为本地素材（不走上传）", maxMb)}>
+          <IconPlus size={15} /> {uploading ? ui("上传中…") : ui("素材")}
         </button>
-        <span className="composer-hint">{isStreaming ? '生成中…' : 'Enter 发送 · Shift+Enter 换行'}</span>
+        <span className="composer-hint">{isStreaming ? ui("生成中…") : ui("Enter 发送 · Shift+Enter 换行")}</span>
         {isStreaming ? (
-          <button className="send-btn" onClick={onStop} title="停止生成"><IconStop size={15} /></button>
+          <button className="send-btn" onClick={onStop} title={ui("停止生成")}><IconStop size={15} /></button>
         ) : (
-          <button className="send-btn" onClick={handleSend} disabled={(!input.trim() && !attachments.length) || uploading} title="发送"><IconArrowUp size={17} /></button>
+          <button className="send-btn" onClick={handleSend} disabled={(!input.trim() && !attachments.length) || uploading} title={ui("发送")}><IconArrowUp size={17} /></button>
         )}
       </div>
     </div>
@@ -219,22 +220,22 @@ export default function ChatPage({ apiDirect, session, stream, onSend, onStop, o
   const injectionBar = queued.length > 0 && (
     <div className="chat-injection-bar">
       <span className="chat-injection-label">
-        ⤷ 已带回 {queued.length} 条旁路结论，将随下一次提问一并送达
+        {ui("⤷ 已带回")} {queued.length} {ui("条旁路结论，将随下一次提问一并送达")}
       </span>
       <div className="chat-injection-items">
         {queued.map((entry) => (
           <span className="chat-injection-chip" key={entry.id} title={entry.text}>
             <span className="chat-injection-chip-title">{entry.sideTitle}</span>
             {onRemoveInjection && (
-              <button className="chat-injection-x" onClick={() => onRemoveInjection(entry.id)} title="不带入了">×</button>
+              <button className="chat-injection-x" onClick={() => onRemoveInjection(entry.id)} title={ui("不带入了")}>×</button>
             )}
           </span>
         ))}
       </div>
       {onSendInjectionNow && (
         <button className="chat-injection-send" onClick={onSendInjectionNow} disabled={isStreaming}
-          title={isStreaming ? '主对话正在生成，结束后可立即发送' : '把带回结论作为一轮消息立即发送'}>
-          立即发送
+          title={isStreaming ? ui("主对话正在生成，结束后可立即发送") : ui("把带回结论作为一轮消息立即发送")}>
+          {ui("立即发送")}
         </button>
       )}
     </div>
@@ -251,11 +252,11 @@ export default function ChatPage({ apiDirect, session, stream, onSend, onStop, o
             <span>Easel</span>
           </div>
           <h1 className="chat-hero-title">{greeting()}</h1>
-          <p className="chat-hero-sub">{apiDirect ? 'API 直连：写文案、策划选题、分析附件。本机工具和自动发布未启用。'
-            : '从选题到发布，一站式帮你把想法做成能发的内容。'}</p>
+          <p className="chat-hero-sub">{apiDirect ? ui("API 直连：写文案、策划选题、分析附件。本机工具和自动发布未启用。")
+            : ui("从选题到发布，一站式帮你把想法做成能发的内容。")}</p>
           {inputBox(true)}
           <div className="suggestions">
-            {SUGGESTIONS.filter((s) => !apiDirect || ['写小红书文案', '口播脚本'].includes(s.title)).map((s) => (
+            {SUGGESTIONS.filter((s) => !apiDirect || [ui("写小红书文案"), ui("口播脚本")].includes(s.title)).map((s) => (
               <button key={s.title} className="card card-hover suggestion-card"
                 onClick={() => { if (!isStreaming) onSend(s.prompt); }}>
                 <span className="suggestion-icon">{s.icon}</span>
@@ -282,7 +283,7 @@ export default function ChatPage({ apiDirect, session, stream, onSend, onStop, o
         <div className="chat-side-anchor">
           <button className="chat-side-btn chat-side-icon"
             onClick={() => onSelectSession(parentSessionId)}
-            title="返回所属主会话">
+            title={ui("返回所属主会话")}>
             <IconArrowLeft size={15} />
           </button>
         </div>
@@ -290,7 +291,7 @@ export default function ChatPage({ apiDirect, session, stream, onSend, onStop, o
         <div className="chat-side-anchor">
           <button className="chat-side-btn chat-side-icon"
             onClick={() => onOpenSidePanel(undefined)}
-            title={sideCount ? `旁路会话 · ${sideCount} 条` : '旁路会话（与主对话互不干扰）'}>
+            title={sideCount ? ui("旁路会话 · {0} 条", sideCount) : ui("旁路会话（与主对话互不干扰）")}>
             <IconSideSession size={15} />
             {!!sideCount && <span className="chat-side-count">{sideCount}</span>}
           </button>

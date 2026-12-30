@@ -1,3 +1,5 @@
+import LanguageButton from './components/LanguageButton';
+import { ui } from './lib/locale.ts';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import Sidebar from './components/Sidebar';
 import type { Page } from './components/Sidebar';
@@ -436,7 +438,7 @@ export default function App() {
       () => {
         if (streamAcc.current[sessionId] !== owner) return;
         setStreams((p) => (p[sessionId]
-          ? { ...p, [sessionId]: { ...p[sessionId], activity: '⏳ 连接中断，正在自动续接…' } } : p));
+          ? { ...p, [sessionId]: { ...p[sessionId], activity: ui("⏳ 连接中断，正在自动续接…") } } : p));
       },
       turnId,
       false,
@@ -475,13 +477,13 @@ export default function App() {
     try { turnId = sessionStorage.getItem(`easel_pending_turn:${sessionId}`) || turnId; } catch { /* use persisted id */ }
     const owner = { content: '', thinking: '', steps: [] as string[], questions: [] as ChatQuestion[], turnId };
     streamAcc.current[sessionId] = owner;
-    setStreams((p) => ({ ...p, [sessionId]: { content: '', thinking: '', activity: '⏳ 正在接回上一轮结果…', questions: [] } }));
+    setStreams((p) => ({ ...p, [sessionId]: { content: '', thinking: '', activity: ui("⏳ 正在接回上一轮结果…"), questions: [] } }));
     typingBuf.current[sessionId] = '';
     startTypingPump(sessionId);
     if (!turnId) {
       void fetchLastTurn(sessionId).then((r) => {
         if (streamAcc.current[sessionId] !== owner) return;
-        if (r.status === 'done') appendAssistant(sessionId, { role: 'assistant', content: r.text || '（无输出）' });
+        if (r.status === 'done') appendAssistant(sessionId, { role: 'assistant', content: r.text || ui("（无输出）") });
         clearStream(sessionId);
       }).catch(() => { if (streamAcc.current[sessionId] === owner) clearStream(sessionId); });
       return;
@@ -506,7 +508,7 @@ export default function App() {
         setStreams((p) => (p[sessionId] ? { ...p, [sessionId]: { ...p[sessionId], activity: status } } : p));
       },
       () => { if (streamAcc.current[sessionId] === owner) setStreams((p) => (p[sessionId]
-        ? { ...p, [sessionId]: { ...p[sessionId], activity: '⏳ 正在自动续接…' } } : p)); },
+        ? { ...p, [sessionId]: { ...p[sessionId], activity: ui("⏳ 正在自动续接…") } } : p)); },
       turnId,
       true,
       () => {
@@ -515,11 +517,11 @@ export default function App() {
         void fetchLastTurn(sessionId, turnId).then((r) => {
           if (streamAcc.current[sessionId] !== owner) return;
           if (r.status === 'done') {
-            appendAssistant(sessionId, { role: 'assistant', content: r.text || '（无输出）' });
+            appendAssistant(sessionId, { role: 'assistant', content: r.text || ui("（无输出）") });
           } else {
             appendAssistant(sessionId, {
               role: 'assistant',
-              content: '上一轮任务记录不可恢复，执行结果尚未确认。请先检查已有结果及外部操作记录，再决定是否发起新任务。',
+              content: ui("上一轮任务记录不可恢复，执行结果尚未确认。请先检查已有结果及外部操作记录，再决定是否发起新任务。"),
             });
           }
           clearStream(sessionId);
@@ -527,7 +529,7 @@ export default function App() {
         }).catch(() => {
           if (streamAcc.current[sessionId] !== owner) return;
           appendAssistant(sessionId, {
-            role: 'assistant', content: '暂时无法读取上一轮结果。请先核验已有结果，不要直接重复执行外部操作。',
+            role: 'assistant', content: ui("暂时无法读取上一轮结果。请先核验已有结果，不要直接重复执行外部操作。"),
           });
           clearStream(sessionId);
         });
@@ -647,7 +649,7 @@ export default function App() {
     if (a && (a.content || a.thinking || a.steps.length)) {
       appendAssistant(sessionId, {
         role: 'assistant',
-        content: (a.content || '') + '\n\n_（已停止）_',
+        content: (a.content || '') + ui("\n\n_（已停止）_"),
         thinking: a.thinking || undefined,
         activity: a.steps.join('\n') || undefined,
         questions: a.questions.length ? [...a.questions] : undefined,
@@ -815,7 +817,7 @@ export default function App() {
   }, [sessions]);
 
   const handleSessionDelete = useCallback((id: string) => {
-    if (!window.confirm('确定删除这条对话？')) return;
+    if (!window.confirm(ui("确定删除这条对话？"))) return;
 
     const target = sessionsRef.current.find((s) => s.id === id);
     const wasRunning = Boolean(streamCtl.current[id]);
@@ -1044,7 +1046,7 @@ export default function App() {
         onOpenSettings={() => setSettingsOpen(true)}
       />
       <main className="main-content">
-        {sessionSaveError && <div className="notice-error" role="alert">会话未能写入浏览器存储，内容仍保留在当前页面。请检查存储空间或权限。<button className="btn btn-sm" onClick={() => setSessionSaveError(false)}>关闭提示</button></div>}
+        {sessionSaveError && <div className="notice-error" role="alert">{ui("会话未能写入浏览器存储，内容仍保留在当前页面。请检查存储空间或权限。")}<button className="btn btn-sm" onClick={() => setSessionSaveError(false)}>{ui("关闭提示")}</button></div>}
         {(['trends', 'ideas', 'calendar', 'publish', 'breakdown'] as Page[]).includes(currentPage) && (
           <SubNav current={currentPage} onNavigate={setCurrentPage} />
         )}
@@ -1058,14 +1060,15 @@ export default function App() {
         <div className="overlay">
           <div className="modal" style={{ width: 420, maxWidth: '100%', textAlign: 'center' }}>
             <div style={{ fontSize: 40 }}>👋</div>
-            <h2 style={{ margin: '12px 0 8px', fontSize: 20 }}>欢迎使用 Easel</h2>
+            <LanguageButton />
+            <h2 style={{ margin: '12px 0 8px', fontSize: 20 }}>{ui("欢迎使用 Easel")}</h2>
             <p style={{ color: 'var(--text-secondary)', fontSize: 14, lineHeight: 1.6 }}>
-              配置你的账号画像，生成的内容会更贴合你的风格、受众和平台调性。<br />
-              大约 2 分钟，也可以随时在侧栏「+ 新建画像」补配。
+              {ui("配置你的账号画像，生成的内容会更贴合你的风格、受众和平台调性。")}<br />
+              {ui("大约 2 分钟，也可以随时在侧栏「+ 新建画像」补配。")}
             </p>
             <div style={{ display: 'flex', gap: 10, marginTop: 20, justifyContent: 'center' }}>
-              <button className="btn" onClick={dismissRecommend}>先用通用模式</button>
-              <button className="btn btn-primary" onClick={openWizard}>开始配置</button>
+              <button className="btn" onClick={dismissRecommend}>{ui("先用通用模式")}</button>
+              <button className="btn btn-primary" onClick={openWizard}>{ui("开始配置")}</button>
             </div>
           </div>
         </div>
@@ -1080,7 +1083,7 @@ export default function App() {
       {settingsOpen && (
         <SettingsPanel
           banner={needModelSetup
-            ? '还没有配置模型 —— 填一个 API Key 才能开始对话。保存后会自动同步配置并重启网关。'
+            ? ui("还没有配置模型 —— 填一个 API Key 才能开始对话。保存后会自动同步配置并重启网关。")
             : ''}
           onClose={() => {
             setSettingsOpen(false);

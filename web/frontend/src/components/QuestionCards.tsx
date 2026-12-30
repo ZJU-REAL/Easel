@@ -1,3 +1,4 @@
+import { ui, locale } from '../lib/locale.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChatQuestion, ChatQuestionItem } from '../lib/api';
 import { answerQuestion, questionStatus } from '../lib/api';
@@ -91,8 +92,8 @@ function QuestionCard({ question, onAnswered, onClosed }: { question: ChatQuesti
       if (!res.ok && (res.expired || (res.status && res.status !== 'pending'))) {
         setClosed(res.status || 'expired');
         onClosed?.(res.status || 'expired');
-        setError('该问题已过期或关闭。若仍需补充，请在聊天输入框发送答复。');
-      } else if (!res.ok) setError(res.error || '提交失败');
+        setError(ui("该问题已过期或关闭。若仍需补充，请在聊天输入框发送答复。"));
+      } else if (!res.ok) setError(res.error || ui("提交失败"));
       else onAnswered();
     } catch (e) {
       setError(String(e));
@@ -105,9 +106,9 @@ function QuestionCard({ question, onAnswered, onClosed }: { question: ChatQuesti
     <div className="message-row assistant">
       <div className="msg-col assistant" style={{ maxWidth: '80%' }}>
         <div className="question-card">
-          {expired ? <div className="question-card__hint">该问题已过期或关闭，无法再提交。请在聊天输入框发送补充答复。</div>
+          {expired ? <div className="question-card__hint">{ui("该问题已过期或关闭，无法再提交。请在聊天输入框发送补充答复。")}</div>
             : typeof question.expiresAtMs === 'number' && <div className="question-card__hint">
-              网关截止时间：{new Date(question.expiresAtMs).toLocaleString()} · 剩余约 {Math.max(0, Math.ceil((question.expiresAtMs - now) / 60000))} 分钟（可能提前关闭）
+              {ui("网关截止时间：")}{new Date(question.expiresAtMs).toLocaleString(locale)} {ui("· 剩余约")} {Math.max(0, Math.ceil((question.expiresAtMs - now) / 60000))} {ui("分钟（可能提前关闭）")}
             </div>}
           {items.map((it, idx) => {
             const options: { label: string; description?: string }[] = it.options || [];
@@ -119,8 +120,8 @@ function QuestionCard({ question, onAnswered, onClosed }: { question: ChatQuesti
                 {idx > 0 && <div className="question-card__divider" />}
                 {it.header && <div className="question-card__chip">{it.header}</div>}
                 <div className="question-card__title">
-                  {it.question || '请选择'}
-                  {it.multiSelect && <span className="question-card__multi">可多选</span>}
+                  {it.question || ui("请选择")}
+                  {it.multiSelect && <span className="question-card__multi">{ui("可多选")}</span>}
                 </div>
                 <div className="question-card__options">
                   {options.map((opt) => (
@@ -136,15 +137,15 @@ function QuestionCard({ question, onAnswered, onClosed }: { question: ChatQuesti
                     <button key={`custom-${v}`}
                       className="question-card__option question-card__option--selected"
                       disabled={locked}
-                      title="点击移除"
+                      title={ui("点击移除")}
                       onClick={() => removeCustom(it, v)}>
                       <strong>{v}</strong>
-                      <span>自定义 · 点击移除</span>
+                      <span>{ui("自定义 · 点击移除")}</span>
                     </button>
                   ))}
                   <button className="question-card__other" disabled={locked}
                     onClick={() => setShowCustom((s) => ({ ...s, [it.questionId]: !s[it.questionId] }))}>
-                    {ctl ? '收起自定义输入' : '自行输入…'}
+                    {ctl ? ui("收起自定义输入") : ui("自行输入…")}
                   </button>
                 </div>
                 {ctl && (
@@ -153,12 +154,12 @@ function QuestionCard({ question, onAnswered, onClosed }: { question: ChatQuesti
                       type="text"
                       disabled={locked}
                       value={custom[it.questionId] || ''}
-                      placeholder="输入你的答案"
+                      placeholder={ui("输入你的答案")}
                       onChange={(e) => setCustom((c) => ({ ...c, [it.questionId]: e.target.value }))}
                     />
                     <button disabled={locked || !(custom[it.questionId] || '').trim()}
                       onClick={() => fillCustom(it)}>
-                      填入
+                      {ui("填入")}
                     </button>
                   </div>
                 )}
@@ -171,19 +172,19 @@ function QuestionCard({ question, onAnswered, onClosed }: { question: ChatQuesti
             <div className="question-card__actions">
               <button className="question-card__submit" disabled={locked || !allAnswered}
                 onClick={() => void submit()}>
-                提交
+                {ui("提交")}
               </button>
             </div>
           ) : (
             allAnswered && !locked && (
               <div className="question-card__actions">
                 <button className="question-card__submit" disabled={locked} onClick={() => void submit()}>
-                  全部已选，提交
+                  {ui("全部已选，提交")}
                 </button>
               </div>
             )
           )}
-          {busy && <div className="question-card__hint">已提交，Agent 继续处理中…</div>}
+          {busy && <div className="question-card__hint">{ui("已提交，Agent 继续处理中…")}</div>}
           {error && <div className="question-card__hint question-card__error">{error}</div>}
         </div>
       </div>
